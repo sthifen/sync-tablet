@@ -433,6 +433,10 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
             if (!hitChild(child, x, y, null)) continue;
             MotionEvent t = MotionEvent.obtain(e);
             t.offsetLocation(mScrollX - child.mLeft - child.getTranslationX(), mScrollY - child.mTop - child.getTranslationY());
+            if (child.hasTransform()) {
+                Matrix inv = new Matrix();
+                if (child.getMatrix().invert(inv)) t.transform(inv);
+            }
             if (child.dispatchGenericMotionEvent(t)) return true;
         }
         return super.dispatchGenericMotionEvent(e);

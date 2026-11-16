@@ -2784,6 +2784,15 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         // En modo Word (o un texto con formato) se escribe sobre la hoja, con la cinta.
         if (wordMode || (item != null && item.rich != null)) {
             if (!wordMode) enterWordMode();
+            if (item == null) {
+                // Como en Word: tocar debajo del texto pone el cursor al final de ese texto,
+                // en vez de dejar cuadros sueltos por la hoja.
+                Ink.Item above = textAbove(page, x, y);
+                if (above != null) {
+                    startRichEdit(page, above, above.x, above.y, above.text == null ? 0 : above.text.length());
+                    return;
+                }
+            }
             startRichEdit(page, item, x, y);
             return;
         }
@@ -3989,6 +3998,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
                 @Override public void afterTextChanged(android.text.Editable s) {
                     if (wordItem != null) wordTarget.changed();
                     wordDirty = true;
+                    wordRevealUntil = android.os.SystemClock.uptimeMillis() + 250;
                 }
             });
         }
@@ -4003,6 +4013,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         if (e.getParent() != null) ((ViewGroup) e.getParent()).removeView(e);
         stage.addView(e, stage.indexOfChild(ink) + 1, new FrameLayout.LayoutParams(Math.round(it.w), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
         ink.setEditing(it.id);
+        wordRevealUntil = android.os.SystemClock.uptimeMillis() + 700;
         followWord();
         final float tapX = x - it.x, tapY = y - it.y;
         final boolean existing = hit != null;
@@ -4018,6 +4029,39 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         android.view.Choreographer.getInstance().postFrameCallback(wordFollow);
     }
 
+    /** El cuadro de texto (modo Word) que termina más cerca encima de (x, y) en la página, o null. */
+    private Ink.Item textAbove(int page, float x, float y) {
+        Ink.Page p = ink.pageAtIndex(page);
+        if (p == null) return null;
+        PageRenderer r = new PageRenderer(this);
+        Ink.Item best = null;
+        float bestBottom = -1;
+        for (Ink.Item it : p.items) {
+            if (it.isImage() || it.isTable() || it.rich == null) continue;
+            float bottom = it.y + r.textHeight(it);
+            if (bottom > y || x < it.x - 60 || x > it.x + it.w + 60) continue;
+            if (bottom > bestBottom) {
+                best = it;
+                bestBottom = bottom;
+            }
+        }
+        // Que no haya otra cosa (tabla, imagen) entre el texto y el toque.
+        if (best != null) {
+            for (Ink.Item it : p.items) {
+                if (it == best || !(it.isImage() || it.isTable())) continue;
+                if (it.y >= bestBottom && it.y < y && x >= it.x && x <= it.x + it.w) return null;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Hasta cuándo la hoja sigue al cursor: un momento al abrir el cuadro (sale el
+     * teclado) y al escribir. Mientras tanto no: así la rueda, el dedo o una
+     * selección con el mouse mueven la hoja libremente, como en WordCraft.
+     */
+    private long wordRevealUntil;
+
     /** El cuadro sigue a la hoja al moverla o hacer zoom, y la hoja sube si el teclado lo taparía. */
     private void followWord() {
         if (wordItem == null || wordEdit == null) return;
@@ -4028,7 +4072,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         wordEdit.setTranslationX(at[0]);
         wordEdit.setTranslationY(at[1]);
         android.text.Layout l = wordEdit.getLayout();
-        if (l == null || !wordEdit.hasFocus()) return;
+        if (l == null || !wordEdit.hasFocus() || android.os.SystemClock.uptimeMillis() > wordRevealUntil) return;
         int line = l.getLineForOffset(Math.max(0, wordEdit.getSelectionEnd()));
         float caretBottom = at[1] + l.getLineBottom(line) * k, caretTop = at[1] + l.getLineTop(line) * k;
         int ime = 0;
