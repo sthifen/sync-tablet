@@ -3738,7 +3738,8 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         public void doFrame(long t) {
             if (wordItem == null) return;
             followWord();
-            android.view.Choreographer.getInstance().postFrameCallback(this);
+            flowToNextPage();
+            if (wordItem != null) android.view.Choreographer.getInstance().postFrameCallback(this);
         }
     };
 
@@ -3939,6 +3940,11 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
 
     /** Abre (o crea) un cuadro con formato encima de la hoja, en su sitio y a su escala. */
     private void startRichEdit(int page, Ink.Item hit, float x, float y) {
+        startRichEdit(page, hit, x, y, -1);
+    }
+
+    /** `caret` ≥ 0: el cursor va ahí (al seguir en otra hoja); si no, donde se tocó. */
+    private void startRichEdit(int page, Ink.Item hit, float x, float y, int caret) {
         saveRichEdit(true);
         Ink.Page p = ink.pageAtIndex(page);
         if (p == null) return;
@@ -3968,11 +3974,21 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             wordEdit.onSelection = () -> {
                 if (wordHome != null) wordHome.refresh();
             };
+            // La rueda del mouse encima del cuadro mueve la hoja (y pasa a la siguiente), como en Word.
+            wordEdit.setOnGenericMotionListener((v, ev) -> {
+                if (ev.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
+                MotionEvent on = MotionEvent.obtain(ev);
+                on.setLocation(v.getLeft() + v.getTranslationX() + ev.getX() * v.getScaleX(), v.getTop() + v.getTranslationY() + ev.getY() * v.getScaleY());
+                boolean used = ink.dispatchGenericMotionEvent(on);
+                on.recycle();
+                return used;
+            });
             wordEdit.addTextChangedListener(new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
                 @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
                 @Override public void afterTextChanged(android.text.Editable s) {
                     if (wordItem != null) wordTarget.changed();
+                    wordDirty = true;
                 }
             });
         }
@@ -3991,7 +4007,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         final float tapX = x - it.x, tapY = y - it.y;
         final boolean existing = hit != null;
         e.post(() -> {
-            int off = existing ? e.getOffsetForPosition(tapX, tapY) : e.length();
+            int off = caret >= 0 ? caret : existing ? e.getOffsetForPosition(tapX, tapY) : e.length();
             e.setSelection(Math.max(0, Math.min(e.length(), off < 0 ? e.length() : off)));
             e.requestFocus();
             android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -4023,6 +4039,71 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         float visibleTop = wordBar != null && wordBar.getVisibility() == View.VISIBLE ? wordBar.getBottom() + Ui.dp(this, 8) : inTop;
         if (caretBottom > visibleBottom) ink.panBy(0, visibleBottom - caretBottom);
         else if (caretTop < visibleTop && caretBottom - caretTop < visibleBottom - visibleTop) ink.panBy(0, visibleTop - caretTop);
+    }
+
+    /** Hubo cambios en el cuadro desde la última vez que se miró si cabe en la hoja. */
+    private boolean wordDirty;
+
+    /**
+     * Como en Word: lo que ya no cabe en la hoja (bajo el margen de abajo) sigue
+     * arriba en la siguiente, que se crea si no hay; el cursor se va con el texto.
+     */
+    private void flowToNextPage() {
+        if (!wordDirty || wordItem == null || wordEdit == null || !wordEdit.hasFocus()) return;
+        android.text.Layout l = wordEdit.getLayout();
+        if (l == null || wordEdit.isLayoutRequested()) return;
+        wordDirty = false;
+        float limit = Ink.H - WordKit.MARGIN - wordItem.y;
+        if (l.getHeight() <= limit || l.getLineCount() < 2) return;
+        int line = 0;
+        while (line < l.getLineCount() && l.getLineBottom(line) <= limit) line++;
+        if (line == 0 || line >= l.getLineCount()) return;
+        android.text.Editable e = wordEdit.getText();
+        int cut = l.getLineStart(line), caret = wordEdit.getSelectionEnd();
+        if (cut <= 0 || cut >= e.length()) return;
+        android.text.SpannableStringBuilder rest = new android.text.SpannableStringBuilder(e.subSequence(cut, e.length()));
+        Ink.Item from = wordItem;
+        int page = wordPage;
+        e.delete(cut, e.length());
+        // Si se cortó en un salto de párrafo, ese salto ya no hace falta al final de la hoja.
+        if (e.length() > 0 && e.charAt(e.length() - 1) == '\n') e.delete(e.length() - 1, e.length());
+        saveRichEdit(true);
+        int next = page + 1;
+        if (ink.pageAtIndex(next) == null || next >= notebook.pages.size()) {
+            Ink.Page here = ink.pageAtIndex(page);
+            Ink.Page p = store.insertPage(notebook, next, false);
+            p.background = here != null ? here.background : Ink.PLAIN;
+            store.savePage(p);
+            sync.sendNotebook(notebook);
+            sync.sendPage(p);
+            loadPages(page);
+        }
+        Ink.Page to = ink.pageAtIndex(next);
+        if (to == null) return;
+        // Si arriba de la siguiente ya hay texto con formato, lo que baja va delante.
+        Ink.Item head = null;
+        for (Ink.Item it : to.items) {
+            if (it.isImage() || it.isTable() || it.rich == null || it.y > WordKit.MARGIN + 40) continue;
+            if (head == null || it.y < head.y) head = it;
+        }
+        android.text.SpannableStringBuilder text = rest;
+        if (head != null) {
+            if (text.length() > 0 && text.charAt(text.length() - 1) != '\n') text.append('\n');
+            text.append(WordKit.build(head.text, head.rich));
+        } else {
+            head = new Ink.Item(Ink.newId(), "text");
+            head.x = from.x;
+            head.y = WordKit.MARGIN;
+            head.w = from.w;
+            head.size = from.size;
+            head.color = from.color;
+        }
+        ink.putRich(next, head, text.toString(), WordKit.spans(text).toString());
+        if (caret >= cut) {
+            startRichEdit(next, head, head.x, head.y, Math.max(0, caret - cut));
+        } else {
+            startRichEdit(page, from, from.x, from.y, Math.min(caret, e.length()));
+        }
     }
 
     /** Guarda lo escrito en el cuadro; `close`: además lo cierra y se ve ya pintado en la hoja. */
@@ -4143,11 +4224,32 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         return it;
     }
 
+    private static final String TABLE_MARK = "[[TABLA-SYNC]]";
+
+    /** Una hoja de cálculo de la página como tabla de Word: lo que se ve (ya calculado), la primera fila en negrita. */
+    private static String tableHtml(Ink.Item it) {
+        StringBuilder b = new StringBuilder("<table style=\"border-collapse:collapse\">");
+        for (int r = 0; r < it.rows; r++) {
+            b.append("<tr>");
+            for (int c = 0; c < it.cols; c++) {
+                int k = r * it.cols + c;
+                String v = k < it.values.length && it.values[k] != null ? it.values[k] : "";
+                String tag = r == 0 ? "th" : "td";
+                b.append('<').append(tag).append(" style=\"border:1px solid #999;padding:4px 6px\">")
+                        .append(v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")).append("</").append(tag).append('>');
+            }
+            b.append("</tr>");
+        }
+        return b.append("</table>").toString();
+    }
+
     /** Todo el texto del cuaderno, en orden de páginas y de arriba abajo, como un Word. */
     private void saveWordTo(Uri uri) {
         saveRichEdit(true);
         float base = WordKit.BASE_PT * WordKit.PT;
         android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
+        // Las hojas de cálculo van al Word como tablas de verdad (se ponen al final, en el HTML).
+        ArrayList<String> tables = new ArrayList<>();
         for (int i = 0; i < ink.pageCount(); i++) {
             Ink.Page p = ink.pageAtIndex(i);
             // Las etiquetas de los componentes (R1, 10 kΩ…) son del dibujo, no del texto.
@@ -4155,10 +4257,17 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             for (Ink.Stroke st : p.strokes) if (st.shape != null && st.shape.label != null) labels.add(st.shape.label);
             ArrayList<Ink.Item> texts = new ArrayList<>();
             for (Ink.Item it : p.items) {
-                if (!it.isImage() && !it.isTable() && it.text != null && !it.text.trim().isEmpty() && !labels.contains(it.id)) texts.add(it);
+                if (it.isTable() && it.rows > 0 && it.cols > 0) texts.add(it);
+                else if (!it.isImage() && !it.isTable() && it.text != null && !it.text.trim().isEmpty() && !labels.contains(it.id)) texts.add(it);
             }
             texts.sort((a, b) -> Float.compare(a.y, b.y));
             for (Ink.Item it : texts) {
+                if (it.isTable()) {
+                    tables.add(tableHtml(it));
+                    if (out.length() > 0) out.append('\n');
+                    out.append(TABLE_MARK);
+                    continue;
+                }
                 android.text.SpannableStringBuilder one = it.rich != null ? WordKit.build(it.text, it.rich) : new android.text.SpannableStringBuilder(it.text);
                 for (WordKit.Justify j : one.getSpans(0, one.length(), WordKit.Justify.class)) one.removeSpan(j);
                 float k = it.size / base;
@@ -4177,7 +4286,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             }
         }
         if (out.length() == 0) {
-            Ui.toast(this, "No hay texto escrito en el cuaderno");
+            Ui.toast(this, "No hay texto ni tablas en el cuaderno");
             return;
         }
         // El Word cuenta los tamaños sobre 12 pt; aquí la letra normal es de 11, como en Word.
@@ -4198,7 +4307,15 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             out.setSpan(new android.text.style.RelativeSizeSpan(to12), i, j, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             i = j;
         }
-        String html = android.text.Html.toHtml(out, android.text.Html.TO_HTML_PARAGRAPH_LINES_INDIVIDUAL).replace("\u200B", "");
+        String h = android.text.Html.toHtml(out, android.text.Html.TO_HTML_PARAGRAPH_LINES_INDIVIDUAL).replace("\u200B", "");
+        for (String table : tables) {
+            int i = h.indexOf(TABLE_MARK);
+            if (i < 0) break;
+            int ps = h.lastIndexOf("<p", i), pe = h.indexOf("</p>", i);
+            if (ps >= 0 && pe > i && !h.substring(ps, i).contains("</p>")) h = h.substring(0, ps) + table + h.substring(pe + 4);
+            else h = h.substring(0, i) + table + h.substring(i + TABLE_MARK.length());
+        }
+        String html = h;
         new Thread(() -> {
             boolean ok = false;
             try {

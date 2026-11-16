@@ -223,6 +223,23 @@ final class WordKit {
 
         Edit(Context c) {
             super(c);
+            setVerticalScrollBarEnabled(false);
+        }
+
+        /**
+         * Tan alto como su texto, aunque pase de la pantalla: el cuadro va pegado a la
+         * hoja y es la hoja la que se mueve. Si se quedara del alto de la ventana,
+         * el texto se desplazaría por dentro (con la rueda o al elegir con el mouse)
+         * y dejaría de coincidir con la hoja.
+         */
+        @Override
+        protected void onMeasure(int ws, int hs) {
+            super.onMeasure(ws, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        }
+
+        @Override
+        public void scrollTo(int x, int y) {
+            super.scrollTo(0, 0);
         }
 
         @Override
