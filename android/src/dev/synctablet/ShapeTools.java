@@ -19,11 +19,65 @@ final class ShapeTools {
     static final int AND = 22, NAND = 23, OR = 24, NOR = 25, XOR = 26, XNOR = 27, NOT = 28, BUFFER = 29;
     /** Llave «{» y corchete «[»: se arrastra de la punta hacia donde abren (al revés, «}» y «]»). */
     static final int BRACE = 30, BRACKET = 31;
+    /** Más componentes de dos terminales (van después de las llaves para no mover los números guardados). */
+    static final int VAR_RESISTOR = 32, POLAR_CAP = 33, LED = 34, ZENER = 35, BATTERY = 36, LAMP = 37, FUSE = 38,
+            VOLTMETER = 39, AMMETER = 40, MOTOR = 41, DEP_VOLTAGE = 42, DEP_CURRENT = 43, PUSH = 44, CRYSTAL = 45;
+    private static final int FIRST_EXTRA = VAR_RESISTOR, LAST_EXTRA = CRYSTAL;
+    /** Cable en escuadra: de una punta a la otra en «L» (primero por el lado más largo). */
+    static final int ELBOW = 46;
+
+    /** La esquina de un cable en escuadra. */
+    static float[] elbowCorner(float x0, float y0, float x1, float y1) {
+        return Math.abs(x1 - x0) >= Math.abs(y1 - y0) ? new float[] {x1, y0} : new float[] {x0, y1};
+    }
 
     /** Un componente de circuito (no una figura de dibujo). */
     static boolean isComponentKind(int kind) {
-        return kind >= RESISTOR && kind <= BUFFER;
+        return (kind >= RESISTOR && kind <= BUFFER) || (kind >= FIRST_EXTRA && kind <= LAST_EXTRA);
     }
+
+    static boolean isGate(int kind) {
+        return kind >= AND && kind <= BUFFER;
+    }
+
+    static boolean isTransistor(int kind) {
+        return kind >= NPN && kind <= PMOS;
+    }
+
+    /** Símbolo redondo (o rombo) con algo dentro: va siempre derecho, en horizontal o vertical. */
+    static boolean isRound(int kind) {
+        return kind == VOLTAGE || kind == CURRENT || kind == AC || kind == LAMP || kind == VOLTMETER || kind == AMMETER
+                || kind == MOTOR || kind == DEP_VOLTAGE || kind == DEP_CURRENT;
+    }
+
+    /**
+     * Letra con que se numera el componente en un esquema (R1, C2, Q1…); vacía si no
+     * se numera (la tierra).
+     */
+    static String prefix(int kind) {
+        switch (kind) {
+            case RESISTOR: case VAR_RESISTOR: return "R";
+            case CAPACITOR: case POLAR_CAP: return "C";
+            case INDUCTOR: return "L";
+            case VOLTAGE: case AC: case DEP_VOLTAGE: return "V";
+            case CURRENT: case DEP_CURRENT: return "I";
+            case BATTERY: return "B";
+            case DIODE: case LED: case ZENER: return "D";
+            case SWITCH: case PUSH: return "S";
+            case NPN: case PNP: case NMOS: case PMOS: return "Q";
+            case OPAMP: case AND: case NAND: case OR: case NOR: case XOR: case XNOR: case NOT: case BUFFER: return "U";
+            case LAMP: return "X";
+            case FUSE: return "F";
+            case VOLTMETER: return "VM";
+            case AMMETER: return "AM";
+            case MOTOR: return "M";
+            case CRYSTAL: return "Y";
+            default: return "";
+        }
+    }
+
+    /** Largo estándar de un componente en la hoja: cuatro cuadros de la cuadrícula. */
+    static final float STANDARD = 160;
     /** Con la herramienta de figuras: dibujar a mano y que se entienda el componente. */
     static final int CIRCUIT_FREE = 100;
     /** En una lista de puntos, marca que ahí se levanta el lápiz. */
@@ -34,7 +88,9 @@ final class ShapeTools {
 
     private static final String[] NAMES = {"line", "arrow", "double-arrow", "rect", "ellipse", "triangle", "axes", "cross-axes",
             "resistor", "capacitor", "inductor", "voltage", "current", "ac", "diode", "ground", "switch",
-            "npn", "pnp", "nmos", "pmos", "opamp", "and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "brace", "bracket"};
+            "npn", "pnp", "nmos", "pmos", "opamp", "and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "brace", "bracket",
+            "var-resistor", "polar-capacitor", "led", "zener", "battery", "lamp", "fuse", "voltmeter", "ammeter", "motor",
+            "dep-voltage", "dep-current", "push-button", "crystal", "elbow"};
 
     /**
      * Lo que hace editable a una figura: de qué tipo es, sus dos puntos y su giro
@@ -70,11 +126,11 @@ final class ShapeTools {
 
         /** Se edita por sus puntas, no por una caja. */
         boolean isLine() {
-            return kind == LINE || kind == ARROW || kind == DOUBLE_ARROW || isComponent();
+            return kind == LINE || kind == ARROW || kind == DOUBLE_ARROW || kind == ELBOW || isComponent();
         }
 
         boolean isComponent() {
-            return kind >= RESISTOR && kind <= BUFFER;
+            return isComponentKind(kind);
         }
 
         /** Tiene tres terminales. */
@@ -94,7 +150,7 @@ final class ShapeTools {
         float[] terminals() {
             float len = (float) Math.hypot(x1 - x0, y1 - y0);
             Pen p = new Pen(x0, y0, len < 1 ? 1 : (x1 - x0) / len, len < 1 ? 0 : (y1 - y0) / len, mirror);
-            if (kind >= AND) p.to(0, -GATE_IN * len).up().to(0, GATE_IN * len).up().to(len, 0);
+            if (isGate(kind)) p.to(0, -GATE_IN * len).up().to(0, GATE_IN * len).up().to(len, 0);
             else if (kind == OPAMP) p.to(0, -OPAMP_IN * len).up().to(0, OPAMP_IN * len).up().to(len, 0);
             else p.to(0, 0).up().to(TRANSISTOR_LEG * len, -TRANSISTOR_REACH * len).up().to(TRANSISTOR_LEG * len, TRANSISTOR_REACH * len);
             float[] raw = p.points();
@@ -104,7 +160,7 @@ final class ShapeTools {
         /** Dónde va su valor: al lado del componente. */
         float[] labelPosition() {
             float mx = (x0 + x1) / 2, my = (y0 + y1) / 2, dx = x1 - x0, dy = y1 - y0;
-            float len = Math.max(1, (float) Math.hypot(dx, dy)), off = kind >= AND ? 0.3f * len + 26 : isThreeTerminal() ? 0.62f * len + 18 : kind == VOLTAGE || kind == CURRENT || kind == AC ? 62 : 46;
+            float len = Math.max(1, (float) Math.hypot(dx, dy)), off = isGate(kind) ? 0.3f * len + 26 : isThreeTerminal() ? 0.62f * len + 18 : isRound(kind) ? 62 : 46;
             // Del lado de arriba, o del derecho si va vertical.
             float nx = -dy / len, ny = dx / len;
             if (ny > 0 || (ny == 0 && nx < 0)) { nx = -nx; ny = -ny; }
@@ -215,13 +271,13 @@ final class ShapeTools {
             x0 = snap(x0, grid); y0 = snap(y0, grid);
             x1 = snap(x1, grid); y1 = snap(y1, grid);
         }
-        if ((kind >= NPN && kind <= BUFFER) || kind == VOLTAGE || kind == CURRENT || kind == AC) {
+        if ((kind >= NPN && kind <= BUFFER) || isRound(kind)) {
             // Un arrastre en diagonal es «de esta esquina a esta otra»: el símbolo queda derecho.
             if (1.25f * Math.abs(x1 - x0) >= Math.abs(y1 - y0)) y1 = y0;
             else x1 = x0;
         } else if (grid > 0) {
             return new Spec(kind, x0, y0, x1, y1, 0);
-        } else if (kind >= RESISTOR && kind <= SWITCH) {
+        } else if (isComponentKind(kind)) {
             // En un esquema solo se usan estas ocho direcciones.
             double len = Math.hypot(x1 - x0, y1 - y0);
             double r = Math.round(Math.atan2(y1 - y0, x1 - x0) / (Math.PI / 4)) * (Math.PI / 4);
@@ -262,6 +318,10 @@ final class ShapeTools {
             }
             case BRACE: return brace(x0, y0, x1, y1, false);
             case BRACKET: return brace(x0, y0, x1, y1, true);
+            case ELBOW: {
+                float[] c = elbowCorner(x0, y0, x1, y1);
+                return densify(new float[] {x0, y0, c[0], c[1], x1, y1});
+            }
             default: return densify(new float[] {x0, y0, x1, y1});
         }
     }
@@ -428,6 +488,108 @@ final class ShapeTools {
             case AND: case NAND: case OR: case NOR: case XOR: case XNOR: case NOT: case BUFFER:
                 gate(p, kind, len);
                 break;
+            case VAR_RESISTOR: {
+                float half = Math.min(len * 0.36f, 52), amp = Math.min(15, len * 0.14f);
+                p.to(0, 0).to(mid - half, 0);
+                for (int i = 0; i < 6; i++) p.to(mid - half + half * (2 * i + 1) / 6, i % 2 == 0 ? -amp : amp);
+                p.to(mid + half, 0).to(len, 0);
+                // La flecha que la cruza en diagonal.
+                float ax = mid - half * 0.75f, ay = amp * 2, bx = mid + half * 0.75f, by = -amp * 2;
+                p.up().to(ax, ay).to(bx, by);
+                arrowHead(p, ax, ay, bx, by, Math.min(12, len * 0.1f));
+                break;
+            }
+            case POLAR_CAP: {
+                float gap = Math.min(7, len * 0.08f), plate = Math.min(26, len * 0.3f), bow = Math.min(7, len * 0.07f);
+                p.to(0, 0).to(mid - gap, 0).to(mid - gap, -plate).to(mid - gap, plate);
+                // Placa curva: la negativa.
+                p.up();
+                curve(p, mid + gap + bow, -plate, mid + gap - bow, 0, mid + gap + bow, plate);
+                p.up().to(mid + gap, 0).to(len, 0);
+                float s = plate * 0.22f, px = mid - gap - plate * 0.45f, py = -plate * 0.75f;
+                p.up().to(px - s, py).to(px + s, py).up().to(px, py - s).to(px, py + s);
+                break;
+            }
+            case LED: case ZENER: {
+                float s = Math.min(22, len * 0.26f);
+                p.to(0, 0).to(mid - s, 0).to(mid - s, -s).to(mid + s, 0).to(mid - s, s).to(mid - s, 0);
+                if (kind == ZENER) p.up().to(mid + s - s * 0.4f, -s - s * 0.25f).to(mid + s, -s).to(mid + s, s).to(mid + s + s * 0.4f, s + s * 0.25f);
+                else p.up().to(mid + s, -s).to(mid + s, s);
+                p.up().to(mid + s, 0).to(len, 0);
+                if (kind == LED) {
+                    // Dos flechas de luz hacia fuera.
+                    for (int k = 0; k < 2; k++) {
+                        float t0 = mid - s * 0.3f + k * s * 0.7f, u0 = -s * 1.05f, t1 = t0 + s * 0.6f, u1 = u0 - s * 0.75f;
+                        p.up().to(t0, u0).to(t1, u1);
+                        arrowHead(p, t0, u0, t1, u1, s * 0.35f);
+                    }
+                }
+                break;
+            }
+            case BATTERY: {
+                float g = Math.min(6, len * 0.06f), plate = Math.min(26, len * 0.28f);
+                // Dos celdas; la placa larga (+) mira a la segunda punta, como la fuente.
+                p.to(0, 0).to(mid - 1.5f * g, 0);
+                for (int k = 0; k < 4; k++) {
+                    float x = mid + (k - 1.5f) * g, h = k % 2 == 0 ? plate * 0.5f : plate;
+                    p.up().to(x, -h).to(x, h);
+                }
+                p.up().to(mid + 1.5f * g, 0).to(len, 0);
+                float s = plate * 0.2f, px = mid + 1.5f * g + plate * 0.4f, py = -plate * 0.8f;
+                p.up().to(px - s, py).to(px + s, py).up().to(px, py - s).to(px, py + s);
+                break;
+            }
+            case FUSE: {
+                float half = Math.min(len * 0.3f, 30), h = Math.min(9, len * 0.1f);
+                p.to(0, 0).to(len, 0);
+                p.up().to(mid - half, -h).to(mid + half, -h).to(mid + half, h).to(mid - half, h).to(mid - half, -h);
+                break;
+            }
+            case CRYSTAL: {
+                float g2 = Math.min(12, len * 0.12f), g1 = g2 * 0.5f, plate = Math.min(22, len * 0.25f);
+                p.to(0, 0).to(mid - g2, 0).up().to(mid - g2, -plate).to(mid - g2, plate);
+                p.up().to(mid - g1, -plate * 0.75f).to(mid + g1, -plate * 0.75f).to(mid + g1, plate * 0.75f).to(mid - g1, plate * 0.75f).to(mid - g1, -plate * 0.75f);
+                p.up().to(mid + g2, -plate).to(mid + g2, plate).up().to(mid + g2, 0).to(len, 0);
+                break;
+            }
+            case PUSH: {
+                float half = Math.min(len * 0.28f, 34);
+                p.to(0, 0).to(mid - half, 0).to(mid - half, -half * 0.25f);
+                p.up().to(mid + half, -half * 0.25f).to(mid + half, 0).to(len, 0);
+                p.up().to(mid - half, -half * 0.55f).to(mid + half, -half * 0.55f);
+                p.up().to(mid, -half * 0.55f).to(mid, -half * 1.2f);
+                p.up().to(mid - half * 0.35f, -half * 1.2f).to(mid + half * 0.35f, -half * 1.2f);
+                break;
+            }
+            case LAMP: case VOLTMETER: case AMMETER: case MOTOR: {
+                float r = Math.min(30, len * 0.3f);
+                p.to(0, 0).to(mid - r, 0);
+                ring(p, mid, 0, r);
+                p.up().to(mid + r, 0).to(len, 0);
+                if (kind == LAMP) {
+                    float k = r * 0.7f;
+                    p.up().to(mid - k, -k).to(mid + k, k).up().to(mid - k, k).to(mid + k, -k);
+                } else {
+                    // La letra va derecha aunque el componente vaya en vertical.
+                    letter(p, kind == VOLTMETER ? 'V' : kind == AMMETER ? 'A' : 'M', mid, r);
+                }
+                break;
+            }
+            case DEP_VOLTAGE: case DEP_CURRENT: {
+                float r = Math.min(34, len * 0.34f);
+                p.to(0, 0).to(mid - r, 0);
+                p.up().to(mid - r, 0).to(mid, -r).to(mid + r, 0).to(mid, r).to(mid - r, 0);
+                p.up().to(mid + r, 0).to(len, 0);
+                float s = r * 0.3f;
+                if (kind == DEP_VOLTAGE) {
+                    p.up().to(mid + r * 0.45f - s, 0).to(mid + r * 0.45f + s, 0);
+                    p.up().to(mid + r * 0.45f, -s).to(mid + r * 0.45f, s);
+                    p.up().to(mid - r * 0.45f, -s).to(mid - r * 0.45f, s);
+                } else {
+                    p.up().to(mid - r * 0.55f, 0).to(mid + r * 0.55f, 0).to(mid + r * 0.15f, -s).up().to(mid + r * 0.55f, 0).to(mid + r * 0.15f, s);
+                }
+                break;
+            }
             default: { // interruptor
                 float half = Math.min(len * 0.28f, 34);
                 p.to(0, 0).to(mid - half, 0).to(mid + half * 0.8f, -half * 0.9f);
@@ -502,6 +664,21 @@ final class ShapeTools {
                 .to(t + size * (float) Math.cos(back - open), u + size * (float) Math.sin(back - open));
     }
 
+    /** Una letra (V, A o M) derecha en la hoja, en el centro del símbolo. */
+    private static void letter(Pen p, char c, float mid, float r) {
+        float[] center = p.at(mid, 0);
+        float cx = center[0], cy = center[1], w = 0.32f * r, h = 0.38f * r;
+        p.up();
+        if (c == 'V') {
+            p.raw(cx - w, cy - h).raw(cx, cy + h).raw(cx + w, cy - h);
+        } else if (c == 'A') {
+            p.raw(cx - w, cy + h).raw(cx, cy - h).raw(cx + w, cy + h);
+            p.up().raw(cx - w * 0.55f, cy + h * 0.2f).raw(cx + w * 0.55f, cy + h * 0.2f);
+        } else {
+            p.raw(cx - w, cy + h).raw(cx - w, cy - h).raw(cx, cy + h * 0.2f).raw(cx + w, cy - h).raw(cx + w, cy + h);
+        }
+    }
+
     private static void ring(Pen p, float t, float u, float r) {
         p.up();
         for (int i = 0; i <= 40; i++) {
@@ -530,6 +707,18 @@ final class ShapeTools {
         Pen to(float t, float u) {
             out.add(ox + dx * t - dy * u * side);
             out.add(oy + dy * t + dx * u * side);
+            return this;
+        }
+
+        /** Dónde cae (t, u) en la hoja. */
+        float[] at(float t, float u) {
+            return new float[] {ox + dx * t - dy * u * side, oy + dy * t + dx * u * side};
+        }
+
+        /** Un punto ya en coordenadas de la hoja (sin girar con el componente). */
+        Pen raw(float x, float y) {
+            out.add(x);
+            out.add(y);
             return this;
         }
 

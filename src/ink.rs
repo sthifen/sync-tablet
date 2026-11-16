@@ -96,6 +96,8 @@ pub enum Tool {
     Dotted,
     /// Rayado: rayas cortas, grosor parejo.
     Dashed,
+    /// Raya y punto (— · — ·), como un eje o una línea de centro.
+    Dashdot,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -167,6 +169,9 @@ pub enum Item {
         size: f32,
         #[serde(default = "default_text_color")]
         color: String,
+        /// Estilos del texto con formato (modo Word de la tablet); el PC dibuja el texto simple.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rich: Option<serde_json::Value>,
     },
     /// Hoja de cálculo: `cells` lo escrito (fórmulas incluidas), `values` lo
     /// que se ve (calculado en la tablet), por filas.

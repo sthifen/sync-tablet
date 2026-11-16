@@ -60,6 +60,12 @@ final class Ribbon {
             return this;
         }
 
+        /** Una vista propia (los grupos de dos renglones de la pestaña Inicio). */
+        Group custom(View v) {
+            buttons.add(v);
+            return this;
+        }
+
         /** Botón con letras (B, I, U, A+…) como en la fuente de Office. */
         TextView letter(String text, String name, Runnable run) {
             TextView b = Ui.text(a, text, 17, t.text, false);

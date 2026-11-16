@@ -57,7 +57,7 @@ final class InkView extends View {
     private static final long LINE_MEMORY_MS = 15000;
     private static final float ATTACH = 16;
 
-    static final int PEN = 0, HIGHLIGHTER = 1, ERASER = 2, LASSO = 3, TEXT = 4, LASER = 5, TAPE = 6, SHAPE = 7, NOTE = 8, LINK = 9;
+    static final int PEN = 0, HIGHLIGHTER = 1, ERASER = 2, LASSO = 3, TEXT = 4, LASER = 5, TAPE = 6, SHAPE = 7, NOTE = 8, LINK = 9, METER = 10;
 
     interface Listener {
         /** Un mensaje para el PC (trazo, borrado, página entera, láser). */
@@ -83,6 +83,14 @@ final class InkView extends View {
         void onMarksLinked();
         /** Poner el valor de un componente de circuito. */
         void onValueRequest(int page, Ink.Stroke component, String current);
+
+        /** Lo que marca el medidor del simulador. */
+        default void onMeter(String reading) {
+        }
+
+        /** Un toque en la hoja vacía con los circuitos abiertos (sale la rueda). En pantalla: sx, sy. */
+        default void onCircuitTap(int page, float x, float y, float sx, float sy) {
+        }
         /** Con la herramienta de texto sobre una hoja de cálculo: editarla. */
         void onTableRequest(int page, Ink.Item table);
         /** Botón del S Pen pulsado sin tocar la pantalla (doble: dos seguidos). */
@@ -118,6 +126,10 @@ final class InkView extends View {
     boolean autoShapes;
     /** Qué dibuja la herramienta de figuras (ShapeTools). */
     int shapeKind = ShapeTools.RECT;
+    /** Los componentes nuevos salen numerados: R1, R2, C1… (se cambian tocándolos). */
+    boolean autoLabels = true;
+    /** Largo fijo de los componentes en la hoja; 0 = el que se arrastre. */
+    float componentLength;
     /** Alto de la barra flotante: la primera página empieza debajo. */
     float topInset;
     /** Tras cada fotograma (para que el cristal de encima se actualice). */
@@ -541,6 +553,300 @@ final class InkView extends View {
         commitSnapshot(page, old);
     }
 
+    // ---- Simulador de circuitos (solo en pantalla; nunca se guarda ni se exporta) ----
+
+    /** El dock de circuitos está abierto (los cables salen parejos). */
+    boolean circuitMode;
+    /** Ajustar componentes y cables a media cuadrícula en cualquier hoja. */
+    boolean circuitSnap;
+    private boolean simulating, simAc;
+    private final CircuitView circuitView = new CircuitView();
+    /** Por página: {firma, resultado}. */
+    private final HashMap<String, Object[]> sims = new HashMap<>();
+    private int meterPage = -1, meterNode = -1;
+
+    boolean isSimulating() {
+        return simulating;
+    }
+
+    boolean simulatingAc() {
+        return simAc;
+    }
+
+    void setSimulating(boolean on, boolean ac) {
+        simulating = on;
+        simAc = ac;
+        sims.clear();
+        meterNode = -1;
+        invalidate();
+    }
+
+    /** Los componentes y cables de la página, con lo que dicen sus etiquetas. */
+    List<Circuit.Part> circuitParts(Ink.Page page) {
+        ArrayList<Circuit.Part> out = new ArrayList<>();
+        for (Ink.Stroke st : page.strokes) {
+            if (st.shape == null || !(st.shape.isComponent() || Circuit.isWire(st.shape))) continue;
+            Ink.Item label = labelOf(page, st);
+            String[] nv = splitLabel(label == null ? null : label.text);
+            out.add(new Circuit.Part(st.id, st.shape, nv[0], nv[1]));
+        }
+        return out;
+    }
+
+    /** ¿Hay fuentes de continua y de alterna en la página? {cd, ca} */
+    boolean[] sourceKinds(int index) {
+        Ink.Page p = pageAtIndex(index);
+        if (p == null) return new boolean[2];
+        List<Circuit.Part> parts = circuitParts(p);
+        return new boolean[] {Circuit.hasDc(parts), Circuit.hasAc(parts)};
+    }
+
+    /** El resultado de la página (se recalcula solo si cambió); null si no tiene circuito. */
+    Circuit.Result simResult(int index) {
+        Ink.Page p = pageAtIndex(index);
+        if (p == null) return null;
+        long sig = p.version * 1000003L + p.strokes.size() * 31L + p.items.size() + (simAc ? 7 : 0);
+        Object[] cached = sims.get(p.id);
+        if (cached != null && (Long) cached[0] == sig) return (Circuit.Result) cached[1];
+        List<Circuit.Part> parts = circuitParts(p);
+        boolean any = false;
+        for (Circuit.Part part : parts) any |= part.spec.isComponent();
+        Circuit.Result r = any ? Circuit.solve(parts, simAc) : null;
+        sims.put(p.id, new Object[] {sig, r});
+        return r;
+    }
+
+    private void drawSimulation(Canvas c) {
+        float top = -oy / scale, bottom = (getHeight() - oy) / scale;
+        boolean moving = false;
+        for (int i = 0; i < pages.size(); i++) {
+            float y = pageTop(i);
+            if (y > bottom || y + Ink.H < top) continue;
+            Circuit.Result r = simResult(i);
+            if (r == null) continue;
+            onScreenPage(c, i);
+            moving |= circuitView.draw(c, r, density / scale, desk != DESK, i == meterPage ? meterNode : -1);
+            c.restore();
+        }
+        if (moving) postInvalidateOnAnimation();
+    }
+
+    /** El medidor: un componente da su V, I y P; un nodo su voltaje; dos nodos la diferencia. */
+    private void meterTap(float sx, float sy) {
+        float docX = (sx - ox) / scale, docY = (sy - oy) / scale;
+        int page = pageAt(docX, docY);
+        float x = docX - pageLeft(page), y = docY - pageTop(page);
+        if (!simulating) {
+            listener.onMeter("Activa ▶ Simular para medir");
+            return;
+        }
+        Circuit.Result r = simResult(page);
+        if (r == null) {
+            listener.onMeter("No hay circuito en esta página");
+            return;
+        }
+        if (r.error != null) {
+            listener.onMeter(r.error);
+            return;
+        }
+        float reach = 26 * density / scale;
+        int node = r.nodeAt(x, y, reach);
+        if (node < 0) {
+            Ink.Page p = pages.get(page);
+            for (int i = p.strokes.size() - 1; i >= 0; i--) {
+                Ink.Stroke st = p.strokes.get(i);
+                if (st.shape == null || !st.shape.isComponent() || !st.hits(x, y, 18)) continue;
+                if (Circuit.isSwitch(st.shape.kind)) {
+                    toggleSwitch(page, st);
+                    return;
+                }
+                for (Circuit.Elem e : r.elems) {
+                    if (!e.part.id.equals(st.id)) continue;
+                    if (!e.simulated) {
+                        listener.onMeter(e.name + ": " + e.problem);
+                        return;
+                    }
+                    listener.onMeter(e.name + ":  V = " + Circuit.phasor(e.v, "V", r.ac) + "   I = " + Circuit.phasor(e.i, "A", r.ac)
+                            + "   P = " + Circuit.si(e.p, "W") + (e.p < 0 ? " (entrega)" : e.p > 0 ? " (absorbe)" : ""));
+                    return;
+                }
+            }
+            listener.onMeter("Toca un nodo (una punta o un cable) o un componente");
+            return;
+        }
+        if (meterNode >= 0 && meterPage == page && meterNode != node) {
+            Circuit.Cx d = r.nodeV[node].sub(r.nodeV[meterNode]);
+            listener.onMeter("V" + node + " − V" + meterNode + " = " + Circuit.phasor(d, "V", r.ac));
+            meterNode = -1;
+        } else {
+            meterPage = page;
+            meterNode = node;
+            listener.onMeter("V" + node + " = " + Circuit.phasor(r.nodeV[node], "V", r.ac) + "   (toca otro nodo para la diferencia)");
+        }
+        invalidate();
+    }
+
+    /** Con el dedo y los circuitos abiertos: un componente pide su valor; lo vacío abre la rueda. */
+    private void circuitFingerTap(float sx, float sy) {
+        float docX = (sx - ox) / scale, docY = (sy - oy) / scale;
+        int page = pageAt(docX, docY);
+        float x = docX - pageLeft(page), y = docY - pageTop(page);
+        currentPage = page;
+        Ink.Page p = pages.get(page);
+        for (int i = p.strokes.size() - 1; i >= 0; i--) {
+            Ink.Stroke st = p.strokes.get(i);
+            if (st.shape == null || !st.shape.isComponent() || !st.hits(x, y, 18)) continue;
+            if (simulating && Circuit.isSwitch(st.shape.kind)) {
+                toggleSwitch(page, st);
+                return;
+            }
+            Ink.Item label = labelOf(p, st);
+            listener.onValueRequest(page, st, label == null ? "" : label.text);
+            return;
+        }
+        listener.onCircuitTap(page, x, y, sx, sy);
+    }
+
+    /** {página, x, y} de un punto de la pantalla. */
+    float[] toPage(float sx, float sy) {
+        float docX = (sx - ox) / scale, docY = (sy - oy) / scale;
+        int page = pageAt(docX, docY);
+        return new float[] {page, docX - pageLeft(page), docY - pageTop(page)};
+    }
+
+    /**
+     * Pone un componente centrado en (x, y), en horizontal, del largo elegido (o el
+     * estándar), unido a lo que tenga cerca y con su nombre (R1…). Devuelve el trazo.
+     */
+    Ink.Stroke placeComponentAt(int index, int kind, float x, float y) {
+        if (index < 0 || index >= pages.size()) return null;
+        Ink.Page page = pages.get(index);
+        float len = componentLength > 0 ? componentLength : ShapeTools.STANDARD;
+        float g = shapeGrid(page);
+        if (g == 0 && circuitMode && circuitSnap) g = ShapeTools.GRID / 2;
+        if (g > 0) {
+            x = ShapeTools.snap(x, g);
+            y = ShapeTools.snap(y, g);
+        }
+        ShapeTools.Spec spec = kind == ShapeTools.GROUND
+                ? new ShapeTools.Spec(kind, x, y - 30, x, y + 30, 0)
+                : new ShapeTools.Spec(kind, x - len / 2, y, x + len / 2, y, 0);
+        Ink.Stroke st = new Ink.Stroke(Ink.newId(), Ink.PEN, penColor, penWidth);
+        st.replace(spec.points(), SHAPE_PRESSURE);
+        st.shape = spec;
+        hookEnds(page, st);
+        String old = page.toJson();
+        String name = autoLabels ? nextDesignator(page, kind) : null;
+        if (name != null) {
+            Ink.Item label = newLabel(st, name);
+            st.shape = st.shape.withLabel(label.id);
+            page.items.add(label);
+        }
+        page.strokes.add(st);
+        commitSnapshot(page, old);
+        return st;
+    }
+
+    /** El mismo trazo después de un cambio (setLabel y compañía lo sustituyen por otro con el mismo id). */
+    Ink.Stroke strokeById(int index, String id) {
+        Ink.Page page = pageAtIndex(index);
+        if (page == null) return null;
+        for (Ink.Stroke st : page.strokes) if (st.id.equals(id)) return st;
+        return null;
+    }
+
+    /** Gira un componente 90° sobre su centro (su etiqueta lo sigue). */
+    void rotateComponent(int index, String id) {
+        Ink.Page page = pageAtIndex(index);
+        Ink.Stroke st = strokeById(index, id);
+        if (page == null || st == null || st.shape == null) return;
+        ShapeTools.Spec sp = st.shape;
+        float cx = (sp.x0 + sp.x1) / 2, cy = (sp.y0 + sp.y1) / 2;
+        ShapeTools.Spec r = sp.withEnd(true, cx - (sp.y0 - cy), cy + (sp.x0 - cx)).withEnd(false, cx - (sp.y1 - cy), cy + (sp.x1 - cx));
+        String old = page.toJson();
+        Ink.Stroke t = st.withShape(r);
+        page.strokes.set(page.strokes.indexOf(st), t);
+        Ink.Item label = labelOf(page, t);
+        if (label != null) placeLabel(label, r);
+        commitSnapshot(page, old);
+    }
+
+    /** Quita un componente con su etiqueta. */
+    void deleteComponent(int index, String id) {
+        Ink.Page page = pageAtIndex(index);
+        Ink.Stroke st = strokeById(index, id);
+        if (page == null || st == null) return;
+        String old = page.toJson();
+        Ink.Item label = labelOf(page, st);
+        if (label != null) page.items.remove(label);
+        page.strokes.remove(st);
+        clearSelection();
+        commitSnapshot(page, old);
+    }
+
+    /** Abre o cierra un interruptor: queda escrito en su etiqueta («cerrado»), así se guarda. */
+    private void toggleSwitch(int index, Ink.Stroke s) {
+        Ink.Page page = pages.get(index);
+        Ink.Item label = labelOf(page, s);
+        String[] nv = splitLabel(label == null ? null : label.text);
+        boolean closed = Circuit.closed(new Circuit.Part(s.id, s.shape, nv[0], nv[1]));
+        setLabel(index, s, nv[0], closed ? "abierto" : "cerrado");
+        listener.onMeter((nv[0].isEmpty() ? "Interruptor" : nv[0]) + (closed ? " abierto" : " cerrado"));
+    }
+
+    /** Id del cuadro que se escribe encima de la hoja (modo Word); null si ninguno. */
+    private String editingId;
+
+    void setEditing(String id) {
+        editingId = id;
+        renderLayer();
+    }
+
+    float viewScale() {
+        return scale;
+    }
+
+    /** Dónde cae en la pantalla un punto de una página. */
+    float[] toScreen(int page, float x, float y) {
+        return new float[] {ox + (pageLeft(page) + x) * scale, oy + (pageTop(page) + y) * scale};
+    }
+
+    Ink.Page pageAtIndex(int i) {
+        return i >= 0 && i < pages.size() ? pages.get(i) : null;
+    }
+
+    /** Guarda un cuadro con formato (modo Word). `item` nuevo si aún no está en la página; vacío: se borra. */
+    void putRich(int index, Ink.Item item, String text, String rich) {
+        if (index < 0 || index >= pages.size()) return;
+        Ink.Page page = pages.get(index);
+        // Por id: deshacer cambia los objetos de la página por copias.
+        int at = -1;
+        for (int i = 0; i < page.items.size(); i++) if (page.items.get(i).id.equals(item.id)) at = i;
+        boolean empty = text.replace("\u200B", "").trim().isEmpty();
+        if (at < 0 && empty) return;
+        Ink.Item cur = at >= 0 ? page.items.get(at) : null;
+        if (cur != null && text.equals(cur.text) && java.util.Objects.equals(rich, cur.rich)
+                && cur.x == item.x && cur.y == item.y && cur.w == item.w) return;
+        String old = page.toJson();
+        if (empty) {
+            page.items.remove(at);
+        } else {
+            item.text = text;
+            item.rich = rich;
+            if (at < 0) page.items.add(item);
+            else page.items.set(at, item);
+        }
+        commitSnapshot(page, old);
+    }
+
+    /** Mueve la vista (para que no tape el teclado lo que se escribe). */
+    void panBy(float dx, float dy) {
+        ox += dx;
+        oy += dy;
+        clampView(false);
+        renderLayer();
+    }
+
     /** Crea o cambia un cuadro de texto (texto vacío: se borra). */
     void putText(int index, Ink.Item item, String text, float size, int color, float x, float y) {
         if (index < 0 || index >= pages.size()) return;
@@ -801,6 +1107,16 @@ final class InkView extends View {
 
     /** Ids que no se pintan en el bitmap (la selección mientras se arrastra). */
     private HashSet<String> hidden(int page) {
+        if (editingId != null) {
+            // El cuadro que se está escribiendo encima (modo Word) no se pinta debajo.
+            HashSet<String> h = new HashSet<>();
+            h.add(editingId);
+            if (mode == DRAG && page == selPage) {
+                for (Ink.Stroke s : selStrokes) h.add(s.id);
+                for (Ink.Item it : selItems) h.add(it.id);
+            }
+            return h;
+        }
         if (mode != DRAG || page != selPage) return null;
         HashSet<String> h = new HashSet<>();
         for (Ink.Stroke s : selStrokes) h.add(s.id);
@@ -858,6 +1174,7 @@ final class InkView extends View {
             c.restore();
         }
         drawNotes(c);
+        if (simulating) drawSimulation(c);
         drawMarks(c);
         drawLasso(c);
         drawSelection(c);
@@ -1120,21 +1437,21 @@ final class InkView extends View {
         Ink.Stroke s = selectedLine();
         if (s == null) return;
         int kind = s.shape.kind;
-        int next = kind >= ShapeTools.AND ? ShapeTools.nextGate(kind)
-                : kind >= ShapeTools.NPN && kind <= ShapeTools.PMOS ? ShapeTools.nextTransistor(kind) : ShapeTools.nextLineKind(kind);
+        int next = ShapeTools.isGate(kind) ? ShapeTools.nextGate(kind)
+                : ShapeTools.isTransistor(kind) ? ShapeTools.nextTransistor(kind) : ShapeTools.nextLineKind(kind);
         replaceSelected(s, s.withShape(s.shape.withKind(next)));
     }
 
     /** ¿Lo seleccionado cambia de aspecto con el botón? Una línea o un transistor. */
     boolean selectedHasVariants() {
         Ink.Stroke s = selectedLine();
-        return s != null && (!s.shape.isComponent() || s.shape.kind >= ShapeTools.AND || (s.shape.kind >= ShapeTools.NPN && s.shape.kind <= ShapeTools.PMOS));
+        return s != null && (!s.shape.isComponent() || ShapeTools.isGate(s.shape.kind) || ShapeTools.isTransistor(s.shape.kind));
     }
 
     /** ¿Lo seleccionado se puede voltear? */
     boolean selectedFlips() {
         Ink.Stroke s = selectedLine();
-        return s != null && s.shape.isThreeTerminal() && s.shape.kind < ShapeTools.AND;
+        return s != null && s.shape.isThreeTerminal() && !ShapeTools.isGate(s.shape.kind);
     }
 
     void flipSelected() {
@@ -1192,6 +1509,7 @@ final class InkView extends View {
         if (spec == null) return;
         Ink.Page page = pages.get(currentPage);
         if (spec.kind == ShapeTools.VOLTAGE) spec = orientSource(page, spec);
+        if (componentLength > 0 && spec.isComponent()) spec = resized(spec, componentLength, true);
         float[] a = nearestAnchor(page, s, spec.x0, spec.y0, CIRCUIT_REACH), b = nearestAnchor(page, s, spec.x1, spec.y1, CIRCUIT_REACH);
         if (a != null) spec = spec.withEnd(true, a[0], a[1]);
         if (b != null) spec = spec.withEnd(false, b[0], b[1]);
@@ -1207,7 +1525,7 @@ final class InkView extends View {
     /** Un cable o componente colocado desde el dock se une a los terminales que tiene cerca. */
     private void hookEnds(Ink.Page page, Ink.Stroke s) {
         ShapeTools.Spec spec = s.shape;
-        if (spec == null || (spec.kind != ShapeTools.LINE && (!spec.isComponent() || spec.isThreeTerminal()))) return;
+        if (spec == null || (spec.kind != ShapeTools.LINE && spec.kind != ShapeTools.ELBOW && (!spec.isComponent() || spec.isThreeTerminal()))) return;
         float[] a = nearestAnchor(page, s, spec.x0, spec.y0, CIRCUIT_REACH);
         float[] b = spec.kind == ShapeTools.GROUND ? null : nearestAnchor(page, s, spec.x1, spec.y1, CIRCUIT_REACH);
         if (a == null && b == null) return;
@@ -1233,6 +1551,10 @@ final class InkView extends View {
             Ink.Stroke s = page.strokes.get(i);
             if (s.shape == null || !s.shape.isComponent() || !s.hits(x, y, 18)) continue;
             Ink.Item label = labelOf(page, s);
+            if (simulating && Circuit.isSwitch(s.shape.kind)) {
+                toggleSwitch(currentPage, s);
+                return true;
+            }
             listener.onValueRequest(currentPage, s, label == null ? "" : label.text);
             return true;
         }
@@ -1247,9 +1569,78 @@ final class InkView extends View {
 
     private void placeLabel(Ink.Item label, ShapeTools.Spec spec) {
         float[] p = spec.labelPosition();
-        label.w = Math.max(70, 15 * (label.text == null ? 0 : label.text.length()) + 20);
-        label.x = p[0] - label.w / 2 + 8;
-        label.y = p[1] - label.size * 0.65f;
+        String[] lines = (label.text == null ? "" : label.text).split("\n", -1);
+        int longest = 0;
+        for (String l : lines) longest = Math.max(longest, l.length());
+        label.w = Math.max(70, 15 * longest + 20);
+        // En vertical va a un lado, empezando a la altura del punto (el texto se alinea a la izquierda).
+        boolean upright = Math.abs(spec.x1 - spec.x0) < Math.abs(spec.y1 - spec.y0);
+        label.x = upright ? p[0] - 14 : p[0] - label.w / 2 + 8;
+        // Con nombre y valor (dos renglones) se sube para no tapar el símbolo.
+        label.y = p[1] - label.size * 0.65f - (lines.length - 1) * label.size * (upright ? 0.6f : 1.25f);
+    }
+
+    /** El componente con el largo fijo, desde su primera punta (o desde el centro). */
+    private ShapeTools.Spec sized(ShapeTools.Spec spec) {
+        if (componentLength <= 0 || !spec.isComponent()) return spec;
+        return resized(spec, componentLength, false);
+    }
+
+    private static ShapeTools.Spec resized(ShapeTools.Spec spec, float length, boolean fromCenter) {
+        float dx = spec.x1 - spec.x0, dy = spec.y1 - spec.y0, len = (float) Math.hypot(dx, dy);
+        if (len < 6) {
+            dx = 1;
+            dy = 0;
+        } else {
+            dx /= len;
+            dy /= len;
+        }
+        if (!fromCenter) return spec.withEnd(false, spec.x0 + dx * length, spec.y0 + dy * length);
+        float cx = (spec.x0 + spec.x1) / 2, cy = (spec.y0 + spec.y1) / 2, h = length / 2;
+        return spec.withEnd(true, cx - dx * h, cy - dy * h).withEnd(false, cx + dx * h, cy + dy * h);
+    }
+
+    /** El siguiente nombre libre en la hoja para este tipo: R1, R2… Null si no se numera. */
+    private String nextDesignator(Ink.Page page, int kind) {
+        String prefix = ShapeTools.prefix(kind);
+        if (prefix.isEmpty()) return null;
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile("^" + java.util.regex.Pattern.quote(prefix) + "(\\d+)$");
+        int max = 0;
+        for (Ink.Stroke s : page.strokes) {
+            Ink.Item label = labelOf(page, s);
+            if (label == null || label.text == null) continue;
+            java.util.regex.Matcher m = p.matcher(label.text.split("\n", 2)[0].trim());
+            if (m.matches()) {
+                try {
+                    max = Math.max(max, Integer.parseInt(m.group(1)));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return prefix + (max + 1);
+    }
+
+    private Ink.Item newLabel(Ink.Stroke s, String text) {
+        Ink.Item label = new Ink.Item(Ink.newId(), "text");
+        label.size = 26;
+        label.color = s.color;
+        label.text = text;
+        placeLabel(label, s.shape);
+        return label;
+    }
+
+    /** Nombre (R1) y valor (10 kΩ) de una etiqueta: el nombre es el primer renglón si lo parece. */
+    static String[] splitLabel(String text) {
+        if (text == null) return new String[] {"", ""};
+        String[] lines = text.split("\n", 2);
+        if (lines[0].trim().matches("[A-Z]{1,3}\\d+[A-Za-z]?")) return new String[] {lines[0].trim(), lines.length > 1 ? lines[1].trim() : ""};
+        return new String[] {"", text.trim()};
+    }
+
+    /** Pone nombre y valor (los dos vacíos: quita la etiqueta). */
+    void setLabel(int index, Ink.Stroke s, String name, String value) {
+        String n = name.trim(), v = value.trim();
+        setValue(index, s, n.isEmpty() ? v : v.isEmpty() ? n : n + "\n" + v);
     }
 
     /** Pone, cambia o quita (texto vacío) el valor de un componente. */
@@ -1831,6 +2222,22 @@ final class InkView extends View {
         listener.onPageLongPress(p, docX - pageLeft(p), docY - pageTop(p));
     };
 
+    /** Un toque con la herramienta de texto: abre el cuadro que hay ahí o uno nuevo. */
+    private void textTap(float sx, float sy) {
+        float docX = (sx - ox) / scale, docY = (sy - oy) / scale;
+        int page = pageAt(docX, docY);
+        float x = docX - pageLeft(page), y = docY - pageTop(page);
+        Ink.Item hit = null;
+        for (Ink.Item it : pages.get(page).items) {
+            if (!it.isImage() && x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + renderer.itemHeight(it) + 10) hit = it;
+        }
+        if (hit != null && hit.isTable()) {
+            listener.onTableRequest(page, hit);
+            return;
+        }
+        listener.onTextRequest(page, hit, Math.max(20, Math.min(Ink.W - 220, x)), Math.max(20, Math.min(Ink.H - 60, y)));
+    }
+
     private void watchFingerTap(MotionEvent e, int action) {
         long now = SystemClock.uptimeMillis();
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
@@ -1855,7 +2262,7 @@ final class InkView extends View {
         }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                fingerTap = tool == PEN && !fingerDraws && now - penSeen > PEN_NEAR_MS && (scroller == null || !scroller.isRunning());
+                fingerTap = (tool == PEN || tool == TEXT || tool == METER || (tool == SHAPE && circuitMode)) && !fingerDraws && now - penSeen > PEN_NEAR_MS && (scroller == null || !scroller.isRunning());
                 tapX = e.getX();
                 tapY = e.getY();
                 tapAt = now;
@@ -1864,7 +2271,13 @@ final class InkView extends View {
                 if (Math.hypot(e.getX() - tapX, e.getY() - tapY) > 10 * density) fingerTap = false;
                 break;
             case MotionEvent.ACTION_UP:
-                if (fingerTap && now - tapAt < TAP_MS && pointerId == -1) tapImage(tapX, tapY);
+                // Con la herramienta de texto (modo Word) el dedo también pone el cursor.
+                if (fingerTap && now - tapAt < TAP_MS && pointerId == -1) {
+                    if (tool == SHAPE) circuitFingerTap(tapX, tapY);
+                    else if (tool == METER) meterTap(tapX, tapY);
+                    else if (tool == TEXT) textTap(tapX, tapY);
+                    else tapImage(tapX, tapY);
+                }
                 fingerTap = false;
                 break;
             default:
@@ -1910,7 +2323,7 @@ final class InkView extends View {
         } else if (tool == LINK) {
             mode = LINK_DRAW;
             linkN = 0;
-        } else if (tool == TEXT) {
+        } else if (tool == TEXT || tool == METER) {
             mode = TEXT_TAP;
         } else if (tool == LASER) {
             mode = LASER_DRAW;
@@ -1922,7 +2335,8 @@ final class InkView extends View {
             mode = STROKE;
             boolean hl = tool == HIGHLIGHTER || (button(e) && buttonHold == HOLD_HIGHLIGHTER);
             // La plumilla de caligrafía deforma las figuras, y un esquema pide trazo parejo.
-            boolean even = tool == SHAPE && (Ink.CALLIGRAPHY.equals(penKind) || ShapeTools.isComponentKind(shapeKind));
+            boolean even = tool == SHAPE && (Ink.CALLIGRAPHY.equals(penKind) || ShapeTools.isComponentKind(shapeKind)
+                    || shapeKind == ShapeTools.ELBOW || (circuitMode && shapeKind == ShapeTools.LINE));
             String kind = hl ? Ink.HIGHLIGHTER : tool == TAPE ? Ink.TAPE : even ? Ink.PEN : penKind;
             int color = hl ? highlighterColor : tool == TAPE ? PageRenderer.TAPE_COLOR : penColor;
             float width = hl ? highlighterWidth : tool == TAPE ? 34 : penWidth;
@@ -2013,21 +2427,10 @@ final class InkView extends View {
                 invalidate();
                 break;
             }
-            case TEXT_TAP: {
-                float docX = (e.getX(idx) - ox) / scale, docY = (e.getY(idx) - oy) / scale;
-                int page = pageAt(docX, docY);
-                float x = docX - pageLeft(page), y = docY - pageTop(page);
-                Ink.Item hit = null;
-                for (Ink.Item it : pages.get(page).items) {
-                    if (!it.isImage() && x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + renderer.itemHeight(it) + 10) hit = it;
-                }
-                if (hit != null && hit.isTable()) {
-                    listener.onTableRequest(page, hit);
-                    break;
-                }
-                listener.onTextRequest(page, hit, Math.max(20, Math.min(Ink.W - 220, x)), Math.max(20, Math.min(Ink.H - 60, y)));
+            case TEXT_TAP:
+                if (tool == METER) meterTap(e.getX(idx), e.getY(idx));
+                else textTap(e.getX(idx), e.getY(idx));
                 break;
-            }
             case STROKE:
                 finishStroke();
                 break;
@@ -2175,7 +2578,7 @@ final class InkView extends View {
                 shapeY = y;
                 s.add(x, y, SHAPE_PRESSURE);
             } else {
-                ShapeTools.Spec spec = ShapeTools.spec(shapeKind, shapeX, shapeY, x, y, gridOf(pages.get(currentPage)));
+                ShapeTools.Spec spec = sized(ShapeTools.spec(shapeKind, shapeX, shapeY, x, y, shapeGrid(pages.get(currentPage))));
                 s.replace(spec.points(), SHAPE_PRESSURE);
                 s.shape = spec;
             }
@@ -2268,6 +2671,13 @@ final class InkView extends View {
     }
 
     /** Separación a la que ajustar las figuras en esta hoja; 0 si no tiene cuadrícula. */
+    /** La cuadrícula de las figuras; con circuitos, si se pidió, media cuadrícula en cualquier hoja. */
+    private float shapeGrid(Ink.Page page) {
+        float g = gridOf(page);
+        return g == 0 && circuitMode && circuitSnap && (ShapeTools.isComponentKind(shapeKind) || shapeKind == ShapeTools.LINE || shapeKind == ShapeTools.ELBOW)
+                ? ShapeTools.GRID / 2 : g;
+    }
+
     private static float gridOf(Ink.Page page) {
         return Ink.GRID.equals(page.background) || Ink.DOTS.equals(page.background) ? ShapeTools.GRID : 0;
     }
@@ -2379,6 +2789,20 @@ final class InkView extends View {
             renderLayer();
             return;
         }
+        if (s != null && s.n > 0 && (dragged || free) && circuitMode && (s.maxX - s.minX) + (s.maxY - s.minY) < 10) {
+            // Un toque en lo vacío: la rueda de componentes sale ahí.
+            float tx = s.x(0), ty = s.y(0);
+            float[] at = toScreen(currentPage, tx, ty);
+            renderLayer();
+            listener.onCircuitTap(currentPage, tx, ty, at[0], at[1]);
+            return;
+        }
+        if (s != null && dragged && componentLength > 0 && ShapeTools.isComponentKind(shapeKind) && s.shape == null && s.n > 0) {
+            // Con tamaño fijo basta un toque: sale en horizontal desde ahí.
+            ShapeTools.Spec spec = sized(ShapeTools.spec(shapeKind, shapeX, shapeY, shapeX + 1, shapeY, shapeGrid(pages.get(currentPage))));
+            s.replace(spec.points(), SHAPE_PRESSURE);
+            s.shape = spec;
+        }
         if (free && s != null) {
             drawnComponent(s);
             snapped = false;
@@ -2397,6 +2821,18 @@ final class InkView extends View {
         }
         Ink.Page page = pages.get(currentPage);
         if (dragged) hookEnds(page, s);
+        if (autoLabels && s.shape != null && s.shape.isComponent() && s.shape.label == null && absorbed.isEmpty()) {
+            String name = nextDesignator(page, s.shape.kind);
+            if (name != null) {
+                String old = page.toJson();
+                Ink.Item label = newLabel(s, name);
+                s.shape = s.shape.withLabel(label.id);
+                page.strokes.add(s);
+                page.items.add(label);
+                commitSnapshot(page, old);
+                return;
+            }
+        }
         if (snapped && !absorbed.isEmpty()) {
             // Sustituye a los trazos sueltos: deshacer los devuelve.
             String old = page.toJson();
@@ -2690,7 +3126,56 @@ final class InkView extends View {
         for (Ink.Item it : selItems) mapItem(it, m, even);
         moveLabels(page);
         updateSelBox();
-        commitSnapshot(page, old);
+        if (!moveToOtherPage(page, old)) commitSnapshot(page, old);
+    }
+
+    /**
+     * Si lo arrastrado quedó con el centro sobre otra hoja, pasa a esa hoja (con sus
+     * etiquetas). Antes se quedaba en la suya con coordenadas de fuera y la hoja lo
+     * recortaba: parecía que desaparecía.
+     */
+    private boolean moveToOtherPage(Ink.Page from, String fromOld) {
+        float cx = pageLeft(selPage) + selTight.centerX(), cy = pageTop(selPage) + selTight.centerY();
+        int target = pageAt(cx, cy);
+        if (target == selPage || target < 0 || target >= pages.size()) return false;
+        float lx = cx - pageLeft(target), ly = cy - pageTop(target);
+        if (lx < 0 || lx > Ink.W || ly < 0 || ly > Ink.H) return false;
+        Ink.Page to = pages.get(target);
+        String toOld = to.toJson();
+        float dx = pageLeft(selPage) - pageLeft(target), dy = pageTop(selPage) - pageTop(target);
+        ArrayList<Ink.Item> items = new ArrayList<>(selItems);
+        for (Ink.Stroke s : selStrokes) {
+            Ink.Item label = labelOf(from, s);
+            if (label != null && !items.contains(label)) items.add(label);
+        }
+        ArrayList<Ink.Stroke> moved = new ArrayList<>();
+        for (Ink.Stroke s : selStrokes) {
+            from.strokes.remove(s);
+            Ink.Stroke t = s.transformed(0, 0, 1, dx, dy);
+            to.strokes.add(t);
+            moved.add(t);
+        }
+        for (Ink.Item it : items) {
+            from.items.remove(it);
+            it.x += dx;
+            it.y += dy;
+            to.items.add(it);
+        }
+        selStrokes.clear();
+        selStrokes.addAll(moved);
+        selPage = target;
+        currentPage = target;
+        updateSelBox();
+        LinkedHashMap<Ink.Page, String[]> m = new LinkedHashMap<>();
+        m.put(from, new String[] {fromOld, from.toJson()});
+        m.put(to, new String[] {toOld, to.toJson()});
+        sendPage(from);
+        sendPage(to);
+        push(undo, new Object[] {"snap", m});
+        redo.clear();
+        renderLayer();
+        notifyUndo();
+        return true;
     }
 
     /** El texto seleccionado, si es lo único seleccionado. */

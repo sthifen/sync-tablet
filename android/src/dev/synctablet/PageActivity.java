@@ -56,14 +56,22 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             IconView.S_ELLIPSE, IconView.S_TRIANGLE, IconView.S_AXES, IconView.S_CROSS, IconView.S_BRACE, IconView.S_BRACKET};
     private static final String[] SHAPE_NAMES = {"Línea", "Flecha", "Flecha doble", "Rectángulo", "Elipse", "Triángulo",
             "Ejes", "Ejes cruzados", "Llave { } (arrastra desde la punta)", "Corchete [ ] (arrastra desde el lado recto)"};
-    private static final int[] CIRCUIT_KINDS = {ShapeTools.CIRCUIT_FREE, ShapeTools.LINE, ShapeTools.RESISTOR, ShapeTools.CAPACITOR, ShapeTools.INDUCTOR,
-            ShapeTools.VOLTAGE, ShapeTools.AC, ShapeTools.CURRENT, ShapeTools.DIODE, ShapeTools.SWITCH, ShapeTools.GROUND,
-            ShapeTools.NPN, ShapeTools.PNP, ShapeTools.NMOS, ShapeTools.PMOS, ShapeTools.OPAMP,
+    /** Siempre a mano: dibujar a mano y el cable. Lo demás va por grupos. */
+    private static final int[] CIRCUIT_KINDS = {ShapeTools.CIRCUIT_FREE, ShapeTools.LINE,
+            ShapeTools.RESISTOR, ShapeTools.VAR_RESISTOR, ShapeTools.CAPACITOR, ShapeTools.POLAR_CAP, ShapeTools.INDUCTOR, ShapeTools.FUSE, ShapeTools.CRYSTAL,
+            ShapeTools.VOLTAGE, ShapeTools.BATTERY, ShapeTools.AC, ShapeTools.CURRENT, ShapeTools.DEP_VOLTAGE, ShapeTools.DEP_CURRENT, ShapeTools.GROUND,
+            ShapeTools.DIODE, ShapeTools.LED, ShapeTools.ZENER, ShapeTools.NPN, ShapeTools.PNP, ShapeTools.NMOS, ShapeTools.PMOS, ShapeTools.OPAMP,
+            ShapeTools.SWITCH, ShapeTools.PUSH, ShapeTools.LAMP, ShapeTools.MOTOR, ShapeTools.VOLTMETER, ShapeTools.AMMETER,
             ShapeTools.AND, ShapeTools.NAND, ShapeTools.OR, ShapeTools.NOR, ShapeTools.XOR, ShapeTools.XNOR, ShapeTools.NOT, ShapeTools.BUFFER};
-    private static final String[] CIRCUIT_NAMES = {"Dibujar a mano", "Cable", "Resistencia", "Condensador", "Bobina", "Fuente de tensión",
-            "Fuente alterna", "Fuente de corriente", "Diodo", "Interruptor", "Tierra",
-            "Transistor NPN", "Transistor PNP", "MOSFET canal N", "MOSFET canal P", "Amplificador operacional",
+    private static final String[] CIRCUIT_NAMES = {"Dibujar a mano", "Cable",
+            "Resistencia", "Resistencia variable", "Condensador", "Condensador electrolítico", "Bobina", "Fusible", "Cristal",
+            "Fuente de tensión", "Batería", "Fuente alterna", "Fuente de corriente", "Fuente de tensión dependiente", "Fuente de corriente dependiente", "Tierra",
+            "Diodo", "LED", "Diodo Zener", "Transistor NPN", "Transistor PNP", "MOSFET canal N", "MOSFET canal P", "Amplificador operacional",
+            "Interruptor", "Pulsador", "Lámpara", "Motor", "Voltímetro", "Amperímetro",
             "Compuerta AND", "Compuerta NAND", "Compuerta OR", "Compuerta NOR", "Compuerta XOR", "Compuerta XNOR", "Compuerta NOT", "Búfer"};
+    /** Grupo de cada uno (−1: siempre visible). */
+    private static final int[] CIRCUIT_GROUP = {-1, -1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
+    private static final String[] CIRCUIT_GROUPS = {"Pasivos", "Fuentes", "Semiconductores", "Carga y medición", "Lógica"};
     /** Hoja oscura y los colores de la barra que van con ella. Se fijan al crear la pantalla. */
     private static boolean paperDark;
     private static int fg = Ui.ICON, fgMuted = Ui.ICON_MUTED;
@@ -75,8 +83,8 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     private static final int[] HL_COLORS = {0xFFFFD60A, 0xFF4ADE80, 0xFFF472B6, 0xFF60A5FA};
     private static final float[] PEN_WIDTHS = {2f, 3.5f, 6f};
     private static final float[] HL_WIDTHS = {16f, 24f, 36f};
-    private static final String[] PEN_KINDS = {Ink.PEN, Ink.PENCIL, Ink.BRUSH, Ink.CALLIGRAPHY, Ink.MARKER, Ink.FOUNTAIN, Ink.DOTTED, Ink.DASHED};
-    private static final String[] PEN_NAMES = {"Pluma", "Lápiz", "Pincel", "Caligrafía", "Marcador", "Estilográfica", "Punteado", "Rayado"};
+    private static final String[] PEN_KINDS = {Ink.PEN, Ink.PENCIL, Ink.BRUSH, Ink.CALLIGRAPHY, Ink.MARKER, Ink.FOUNTAIN, Ink.DOTTED, Ink.DASHED, Ink.DASH_DOT};
+    private static final String[] PEN_NAMES = {"Pluma", "Lápiz", "Pincel", "Caligrafía", "Marcador", "Estilográfica", "Punteado", "Rayado", "Raya y punto"};
     static final String[] BACKGROUNDS = {Ink.LINES, Ink.GRID, Ink.DOTS, Ink.HALF, Ink.HALF_GRID, Ink.HALF_H, Ink.CORNELL, Ink.WIDE, Ink.MM,
             Ink.ENGINEERING, Ink.SEMILOG, Ink.LOGLOG, Ink.SMITH, Ink.POLAR, Ink.ISO, Ink.HEX, Ink.HANDWRITING, Ink.WEEK, Ink.STORY, Ink.TODO, Ink.MUSIC, Ink.PLAIN};
     static final String[] BACKGROUND_NAMES = {"Rayas", "Cuadros", "Puntos", "Partida a la mitad", "Cuadros partida", "Mitad arriba y abajo",
@@ -113,6 +121,10 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     private LinearLayout shapeRow, circuitRow;
     private HorizontalScrollView circuitDock;
     private final ComponentButton[] circuitButtons = new ComponentButton[CIRCUIT_KINDS.length];
+    private final TextView[] circuitTabs = new TextView[CIRCUIT_GROUPS.length];
+    private IconView simButton, meterButton, resultsButton;
+    private LinearLayout circuitParts;
+    private int circuitGroup;
     private IconView autoShapeButton, editImage, editText, editLine, editFlip, dockMore;
     private TextView selectionHint;
     private ScrollView dockPanel;
@@ -179,6 +191,26 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             }
         }
         ink.setListener(this);
+        // Arrastrar un componente de la barra a la hoja: queda donde se suelta.
+        ink.setOnDragListener((v, ev) -> {
+            switch (ev.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    return ev.getLocalState() instanceof Integer;
+                case android.view.DragEvent.ACTION_DROP: {
+                    if (!(ev.getLocalState() instanceof Integer)) return false;
+                    int kind = (Integer) ev.getLocalState();
+                    float[] pp = ink.toPage(ev.getX(), ev.getY());
+                    if (ink.tool != InkView.SHAPE) setTool(InkView.SHAPE);
+                    ink.shapeKind = kind;
+                    refreshTools();
+                    Ink.Stroke st = ink.placeComponentAt((int) pp[0], kind, pp[1], pp[2]);
+                    if (st != null) openCalc((int) pp[0], st);
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        });
         ink.penColor = prefs.getInt("penColor", PEN_COLORS[0]);
         ink.penWidth = prefs.getFloat("penWidth", PEN_WIDTHS[1]);
         ink.penKind = prefs.getString("penKind", Ink.PEN);
@@ -187,6 +219,9 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         ink.fingerDraws = prefs.getBoolean("finger", false);
         ink.autoShapes = prefs.getBoolean("shapes", false);
         ink.shapeKind = prefs.getInt("shapeKind", ShapeTools.RECT);
+        ink.autoLabels = prefs.getBoolean("autoLabels", true);
+        ink.componentLength = prefs.getFloat("componentLength", 0);
+        ink.circuitSnap = prefs.getBoolean("circuitSnap", false);
         ink.eraseMode = prefs.getInt("eraseMode", InkView.ERASE_STROKES);
         ink.buttonHold = prefs.getInt("buttonHold", InkView.HOLD_ERASE);
         customColor = prefs.getInt("customColor", 0xFF0EA5E9);
@@ -226,8 +261,11 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             inBottom = bottom;
             inRight = right;
             layoutBars();
-            animateBar(barOpen, false);
-            animatePalette(paletteOpen, false);
+            // En modo Word las barras siguen escondidas aunque salga el teclado.
+            if (!wordMode) {
+                animateBar(barOpen, false);
+                animatePalette(paletteOpen, false);
+            }
             dock.setInsets(bottom, Build.VERSION.SDK_INT >= 30 ? in.getInsets(android.view.WindowInsets.Type.ime()).bottom : 0);
             return in;
         });
@@ -246,9 +284,10 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         // Desde Inicio → Personalizar: se abre ya con el panel.
         if (saved == null && getIntent().getBooleanExtra("design", false)) root.post(this::openDesigner);
         // Se vuelve al dock como se dejó.
-        if (ShapeTools.isComponentKind(ink.shapeKind)) {
+        if (ShapeTools.isComponentKind(ink.shapeKind) || ink.shapeKind == ShapeTools.ELBOW) {
             shapeRow.setVisibility(View.GONE);
             circuitDock.setVisibility(View.VISIBLE);
+            ink.circuitMode = true;
         }
         loadPages(index);
         // Después de cargar: cargar páginas vacía el historial.
@@ -272,12 +311,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     private void loadPages(int show) {
         ArrayList<Ink.Page> list = new ArrayList<>();
         for (String id : notebook.pages) {
-            Ink.Page p = store.page(id);
-            if (p == null) {
-                p = new Ink.Page(id, notebook.id);
-                store.savePage(p);
-            }
-            list.add(p);
+            list.add(store.pageOrPlaceholder(id, notebook.id));
         }
         index = Math.max(0, Math.min(list.size() - 1, show));
         ink.setRightPages(notebook.right);
@@ -314,6 +348,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     @Override
     protected void onPause() {
         super.onPause();
+        saveRichEdit(false);
         if (SyncClient.open == ink) SyncClient.open = null;
         if (sync == null) return;
         sync.removeListener(this);
@@ -844,6 +879,8 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             tiles.add(stays ? t.stays() : t);
         }
         OptionDock.Action personalize = new OptionDock.Action("✦  Personalizar la barra", true, this::openDesigner);
+        // El modo Word va siempre el primero.
+        tiles.add(0, new OptionDock.Tile(glyph(IconView.DOC), wordMode ? "Salir del modo Word" : "Modo Word", wordMode, this::toggleWordMode));
         if (tiles.isEmpty()) {
             LinearLayout box = new LinearLayout(this);
             box.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 18), Ui.dp(this, 8));
@@ -1084,24 +1121,185 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         circuitRow.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
         circuitRow.addView(icon(IconView.BACK_ROW, "Volver a las figuras", v -> setCircuitMode(false)));
         circuitRow.addView(sep(false));
+        // Como el «B»: arriba la bandeja con los componentes del grupo elegido; abajo las pestañas.
+        circuitGroup = Math.max(0, Math.min(CIRCUIT_GROUPS.length - 1, prefs.getInt("circuitGroup", 0)));
+        for (int i = 0; i < CIRCUIT_KINDS.length; i++) if (CIRCUIT_KINDS[i] == ink.shapeKind && CIRCUIT_GROUP[i] >= 0) circuitGroup = CIRCUIT_GROUP[i];
+        circuitParts = new LinearLayout(this);
+        circuitParts.setGravity(Gravity.CENTER);
         for (int i = 0; i < CIRCUIT_KINDS.length; i++) {
             int kind = CIRCUIT_KINDS[i];
             circuitButtons[i] = new ComponentButton(this, kind, CIRCUIT_NAMES[i]);
             circuitButtons[i].setOnClickListener(v -> {
-                ink.shapeKind = kind;
-                prefs.edit().putInt("shapeKind", kind).apply();
+                // El cable sale en escuadra si así se eligió en los ajustes.
+                int k = kind == ShapeTools.LINE && prefs.getBoolean("elbowWires", false) ? ShapeTools.ELBOW : kind;
+                ink.shapeKind = k;
+                prefs.edit().putInt("shapeKind", k).apply();
+                if (ink.tool != InkView.SHAPE) setTool(InkView.SHAPE);
                 refreshTools();
             });
-            circuitRow.addView(circuitButtons[i]);
+            if (CIRCUIT_GROUP[i] < 0) {
+                circuitRow.addView(circuitButtons[i]);
+            } else {
+                circuitButtons[i].setVisibility(CIRCUIT_GROUP[i] == circuitGroup ? View.VISIBLE : View.GONE);
+                circuitParts.addView(circuitButtons[i]);
+            }
         }
+        circuitRow.addView(sep(false));
+        for (int g2 = 0; g2 < CIRCUIT_GROUPS.length; g2++) {
+            int group = g2;
+            TextView tab = new TextView(this);
+            tab.setText(CIRCUIT_GROUPS[g2]);
+            tab.setTextSize(12.5f);
+            tab.setGravity(Gravity.CENTER);
+            tab.setSingleLine(true);
+            tab.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+            tab.setOnClickListener(v -> showCircuitGroup(group));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 30));
+            lp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+            circuitRow.addView(tab, lp);
+            circuitTabs[g2] = tab;
+        }
+        circuitRow.addView(sep(false));
+        circuitRow.addView(icon(IconView.SLIDERS, "Nombres y tamaño de los componentes", v -> circuitSettings()));
+        circuitRow.addView(sep(false));
+        // El simulador: resolver, medir y ver los resultados (solo en pantalla, nunca se exporta).
+        simButton = icon(IconView.PLAY, "Simular el circuito de la página", v -> toggleSimulation());
+        circuitRow.addView(simButton);
+        meterButton = icon(IconView.SEARCH, "Medidor: toca un nodo, dos nodos o un componente", v -> {
+            if (!ink.isSimulating()) toggleSimulation();
+            setTool(ink.tool == InkView.METER ? InkView.SHAPE : InkView.METER);
+            if (ink.tool == InkView.METER) hintOnce("meterHint", "Medidor: toca un nodo para su voltaje, otro para la diferencia, o un componente para V, I y P. Un interruptor se abre o cierra");
+        });
+        circuitRow.addView(meterButton);
+        resultsButton = icon(IconView.CHART, "Resultados: tabla y pasos de la solución", v -> showResults(0));
+        circuitRow.addView(resultsButton);
+        styleCircuitTabs();
         // En una tablet pequeña no caben todos: el dock se desliza.
         circuitDock = new HorizontalScrollView(this);
         circuitDock.setHorizontalScrollBarEnabled(false);
-        circuitDock.addView(circuitRow, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout twoRows = new LinearLayout(this);
+        twoRows.setOrientation(LinearLayout.VERTICAL);
+        twoRows.setGravity(Gravity.CENTER_HORIZONTAL);
+        twoRows.addView(circuitParts, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
+        twoRows.addView(circuitRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 46)));
+        circuitDock.addView(twoRows, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         circuitDock.setVisibility(View.GONE);
-        g.addView(circuitDock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 56)));
+        g.addView(circuitDock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         g.maxWidth = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 24);
         return g;
+    }
+
+    /** Cambia de grupo de componentes con una transición suave. */
+    private void showCircuitGroup(int group) {
+        if (group == circuitGroup) return;
+        android.transition.TransitionSet set = new android.transition.TransitionSet()
+                .addTransition(new android.transition.Fade())
+                .addTransition(new android.transition.ChangeBounds());
+        set.setDuration(240);
+        set.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f));
+        android.transition.TransitionManager.beginDelayedTransition((ViewGroup) shapeBar.getParent(), set);
+        circuitGroup = group;
+        prefs.edit().putInt("circuitGroup", group).apply();
+        for (int i = 0; i < CIRCUIT_KINDS.length; i++) {
+            if (CIRCUIT_GROUP[i] >= 0) circuitButtons[i].setVisibility(CIRCUIT_GROUP[i] == group ? View.VISIBLE : View.GONE);
+        }
+        styleCircuitTabs();
+    }
+
+    private void styleCircuitTabs() {
+        for (int g2 = 0; g2 < circuitTabs.length; g2++) {
+            if (circuitTabs[g2] == null) continue;
+            boolean on = g2 == circuitGroup;
+            int pill = paperDark ? 0xFFE5E7EB : Ui.ACCENT_DEEP;
+            circuitTabs[g2].setBackground(on ? Ui.round(pill, Ui.dp(this, 16)) : null);
+            circuitTabs[g2].setTextColor(on ? (paperDark ? 0xFF111827 : 0xFFFFFFFF) : fg);
+            circuitTabs[g2].setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+    }
+
+    /** Nombres automáticos (R1, C1…) y tamaño fijo de los componentes. */
+    private void circuitSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, 0, pad, Ui.dp(this, 8));
+        TextView names = dock.chip(ink.autoLabels ? "Nombres automáticos: sí (R1, R2, C1…)" : "Nombres automáticos: no", ink.autoLabels);
+        names.setOnClickListener(v -> {
+            ink.autoLabels = !ink.autoLabels;
+            prefs.edit().putBoolean("autoLabels", ink.autoLabels).apply();
+            names.setText(ink.autoLabels ? "Nombres automáticos: sí (R1, R2, C1…)" : "Nombres automáticos: no");
+            dock.setChip(names, ink.autoLabels);
+        });
+        box.addView(names, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(dock.message("Toca un componente para cambiar su nombre o ponerle valor."));
+        TextView title = dock.message("Tamaño al colocarlos");
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        box.addView(title);
+        float std = ShapeTools.STANDARD;
+        String[] labels = {"Libre (lo que arrastres)", "Estándar de la hoja", "Fijo, a mi medida"};
+        TextView[] chips = new TextView[3];
+        EditText custom = dock.field(ink.componentLength > 0 && ink.componentLength != std ? String.valueOf(Math.round(ink.componentLength)) : "", "Largo en la hoja (la hoja mide 1000 de ancho; estándar 160)");
+        custom.setInputType(InputType.TYPE_CLASS_NUMBER);
+        int mode = ink.componentLength <= 0 ? 0 : ink.componentLength == std ? 1 : 2;
+        custom.setVisibility(mode == 2 ? View.VISIBLE : View.GONE);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < 3; i++) {
+            int which = i;
+            chips[i] = dock.chip(labels[i], i == mode);
+            chips[i].setOnClickListener(v -> {
+                for (int j = 0; j < 3; j++) dock.setChip(chips[j], j == which);
+                custom.setVisibility(which == 2 ? View.VISIBLE : View.GONE);
+                if (which == 0) ink.componentLength = 0;
+                if (which == 1) ink.componentLength = std;
+                if (which == 2) {
+                    if (custom.getText().length() == 0) custom.setText(String.valueOf(Math.round(ink.componentLength > 0 ? ink.componentLength : std)));
+                    dock.focus(custom);
+                }
+                prefs.edit().putFloat("componentLength", ink.componentLength).apply();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dp(this, 6);
+            row.addView(chips[i], lp);
+        }
+        box.addView(row);
+        box.addView(custom);
+        TextView drawTitle = dock.message("Dibujo");
+        drawTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        box.addView(drawTitle);
+        boolean[] elbow = {prefs.getBoolean("elbowWires", false)};
+        TextView elbowChip = dock.chip(elbow[0] ? "Cables en escuadra (L): sí" : "Cables en escuadra (L): no", elbow[0]);
+        elbowChip.setOnClickListener(v -> {
+            elbow[0] = !elbow[0];
+            prefs.edit().putBoolean("elbowWires", elbow[0]).apply();
+            elbowChip.setText(elbow[0] ? "Cables en escuadra (L): sí" : "Cables en escuadra (L): no");
+            dock.setChip(elbowChip, elbow[0]);
+            if (ink.shapeKind == ShapeTools.LINE || ink.shapeKind == ShapeTools.ELBOW) ink.shapeKind = elbow[0] ? ShapeTools.ELBOW : ShapeTools.LINE;
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = Ui.dp(this, 6);
+        box.addView(elbowChip, clp);
+        TextView snapChip = dock.chip(ink.circuitSnap ? "Ajustar a la cuadrícula: sí" : "Ajustar a la cuadrícula: no", ink.circuitSnap);
+        snapChip.setOnClickListener(v -> {
+            ink.circuitSnap = !ink.circuitSnap;
+            prefs.edit().putBoolean("circuitSnap", ink.circuitSnap).apply();
+            snapChip.setText(ink.circuitSnap ? "Ajustar a la cuadrícula: sí" : "Ajustar a la cuadrícula: no");
+            dock.setChip(snapChip, ink.circuitSnap);
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 6);
+        box.addView(snapChip, slp);
+        dock.show("Componentes", box, new OptionDock.Action("Listo", true, () -> {
+            if (custom.getVisibility() == View.VISIBLE) {
+                try {
+                    float v = Float.parseFloat(custom.getText().toString().trim());
+                    ink.componentLength = Math.max(40, Math.min(600, v));
+                } catch (NumberFormatException e) {
+                    ink.componentLength = std;
+                }
+                prefs.edit().putFloat("componentLength", ink.componentLength).apply();
+            }
+        }));
     }
 
     /** Un aviso que sólo hace falta la primera vez. */
@@ -1121,6 +1319,9 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         android.transition.TransitionManager.beginDelayedTransition((ViewGroup) shapeBar.getParent(), grow);
         shapeRow.setVisibility(on ? View.GONE : View.VISIBLE);
         circuitDock.setVisibility(on ? View.VISIBLE : View.GONE);
+        ink.circuitMode = on;
+        if (!on && ink.isSimulating()) ink.setSimulating(false, false);
+        if (!on && ink.tool == InkView.METER) ink.tool = InkView.SHAPE;
         ink.shapeKind = on ? ShapeTools.CIRCUIT_FREE : ShapeTools.RECT;
         prefs.edit().putInt("shapeKind", ink.shapeKind).apply();
         if (on) hintOnce("circuitHint", "Dibuja: zigzag, resistencia · círculo, fuente · espiral, bobina · triángulo, operacional · línea, cable. Toca un componente para su valor");
@@ -1286,8 +1487,18 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         shapes.setActive(ink.tool == InkView.SHAPE);
         note.setActive(ink.tool == InkView.NOTE);
         neuron.setActive(ink.tool == InkView.LINK);
-        for (int i = 0; i < CIRCUIT_KINDS.length; i++) circuitButtons[i].setActive(ink.shapeKind == CIRCUIT_KINDS[i]);
-        shapeBar.setVisibility(ink.tool == InkView.SHAPE ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < CIRCUIT_KINDS.length; i++) {
+            int k = CIRCUIT_KINDS[i];
+            circuitButtons[i].setActive(ink.tool == InkView.SHAPE && (ink.shapeKind == k || (k == ShapeTools.LINE && ink.shapeKind == ShapeTools.ELBOW)));
+        }
+        if (simButton != null) {
+            simButton.setActive(ink.isSimulating());
+            meterButton.setActive(ink.tool == InkView.METER);
+            resultsButton.setVisibility(ink.isSimulating() ? View.VISIBLE : View.GONE);
+        }
+        // Con el medidor, el dock de circuitos sigue a la vista.
+        shapeBar.setVisibility(ink.tool == InkView.SHAPE || ink.tool == InkView.METER ? View.VISIBLE : View.GONE);
+        shapes.setActive(ink.tool == InkView.SHAPE || ink.tool == InkView.METER);
         for (int i = 0; i < SHAPE_KINDS.length; i++) shapeButtons[i].setActive(ink.shapeKind == SHAPE_KINDS[i]);
         autoShapeButton.setActive(ink.autoShapes);
         finger.setActive(ink.fingerDraws);
@@ -1295,7 +1506,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         widths.removeAllViews();
         boolean hl = ink.tool == InkView.HIGHLIGHTER;
         boolean coloring = ink.tool == InkView.PEN || ink.tool == InkView.SHAPE || hl || ink.tool == InkView.TEXT || ink.hasSelection();
-        palette.setVisibility(coloring ? View.VISIBLE : View.GONE);
+        palette.setVisibility(coloring && !wordMode ? View.VISIBLE : View.GONE);
         if (!coloring) return;
         int currentColor = hl ? ink.highlighterColor : ink.penColor;
         ArrayList<Integer> list = new ArrayList<>();
@@ -1853,10 +2064,70 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         private final android.graphics.Paint disc = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private boolean active;
 
+        private final int kind;
+        private float downX, downY;
+        private boolean dragging;
+
+        /** Arrastrar hacia la hoja (o mantener pulsado) lo lleva a donde se suelte. */
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (ShapeTools.isComponentKind(kind)) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = e.getX();
+                        downY = e.getY();
+                        dragging = false;
+                        break;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        float dx = e.getX() - downX, dy = e.getY() - downY, slop = 12 * getResources().getDisplayMetrics().density;
+                        if (!dragging && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                            startDrag();
+                            return true;
+                        }
+                        break;
+                    }
+                    default:
+                }
+            }
+            return super.onTouchEvent(e);
+        }
+
+        private void startDrag() {
+            dragging = true;
+            setPressed(false);
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            startDragAndDrop(android.content.ClipData.newPlainText("circuito", String.valueOf(kind)), new BigShadow(this), Integer.valueOf(kind), 0);
+        }
+
+        /** La sombra que se arrastra: el símbolo al doble, para verlo bajo el dedo. */
+        private static final class BigShadow extends View.DragShadowBuilder {
+            BigShadow(View v) {
+                super(v);
+            }
+
+            @Override
+            public void onProvideShadowMetrics(android.graphics.Point size, android.graphics.Point touch) {
+                View v = getView();
+                size.set(v.getWidth() * 2, v.getHeight() * 2);
+                touch.set(v.getWidth(), v.getHeight() * 2);
+            }
+
+            @Override
+            public void onDrawShadow(Canvas canvas) {
+                canvas.scale(2, 2);
+                getView().draw(canvas);
+            }
+        }
+
         ComponentButton(android.content.Context c, int kind, String name) {
             super(c);
+            this.kind = kind;
             free = kind == ShapeTools.CIRCUIT_FREE;
-            boolean three = kind >= ShapeTools.NPN;
+            if (ShapeTools.isComponentKind(kind)) setOnLongClickListener(v -> {
+                startDrag();
+                return true;
+            });
+            boolean three = kind >= ShapeTools.NPN && kind <= ShapeTools.BUFFER;
             xy = free ? new float[0] : new ShapeTools.Spec(kind, three ? 8 : 6, 24, kind == ShapeTools.GROUND ? 26 : three ? 38 : 42, 24, 0).points();
             if (kind == ShapeTools.GROUND) {
                 float[] g = new ShapeTools.Spec(kind, 24, 8, 24, 30, 0).points();
@@ -2002,15 +2273,492 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         dock.focus(field);
     }
 
+    // ---- Simulador ----
+
+    /** Enciende o apaga la simulación de la página; si tiene fuentes de continua y de alterna, pregunta cuál. */
+    private void toggleSimulation() {
+        if (ink.isSimulating()) {
+            ink.setSimulating(false, false);
+            if (ink.tool == InkView.METER) setTool(InkView.SHAPE);
+            refreshTools();
+            return;
+        }
+        boolean[] kinds = ink.sourceKinds(index);
+        if (kinds[0] && kinds[1]) {
+            ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+            tiles.add(new OptionDock.Tile(dock.letter("⎓"), "Continua (CD)", false, () -> startSimulation(false)));
+            tiles.add(new OptionDock.Tile(dock.letter("∿"), "Alterna (CA, fasores)", false, () -> startSimulation(true)));
+            dock.tiles("¿Qué análisis?", tiles);
+            return;
+        }
+        startSimulation(kinds[1]);
+    }
+
+    private void startSimulation(boolean ac) {
+        ink.setSimulating(true, ac);
+        hintOnce("simHint", "Simulando: los puntitos muestran por dónde va la corriente. Los resultados solo se ven aquí; al exportar sale la hoja normal");
+        refreshTools();
+    }
+
     @Override
-    public void onValueRequest(int page, Ink.Stroke component, String current) {
-        EditText field = dock.field(current, "10 kΩ");
-        field.setSingleLine(true);
-        field.setSelection(current.length());
+    public void onMeter(String reading) {
+        Ui.toast(this, reading);
+    }
+
+    /** Tabla de resultados y pasos de la solución de la página que se ve. */
+    private void showResults(int tab) {
+        Circuit.Result r = ink.simResult(index);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = Ui.dp(this, 18);
         box.setPadding(pad, 0, pad, Ui.dp(this, 8));
+        if (r == null) {
+            box.addView(dock.message("No hay circuito en esta página."));
+            dock.show("Resultados", box, new OptionDock.Action("Cerrar", false, null));
+            return;
+        }
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setGravity(Gravity.CENTER);
+        String[] names = {"Tabla", "Pasos de la solución"};
+        for (int i = 0; i < names.length; i++) {
+            int which = i;
+            TextView chip = dock.chip(names[i], i == tab);
+            chip.setOnClickListener(v -> {
+                if (which != tab) showResults(which);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), Ui.dp(this, 8));
+            tabs.addView(chip, lp);
+        }
+        boolean both = ink.sourceKinds(index)[0] && ink.sourceKinds(index)[1];
+        if (both) {
+            TextView mode = dock.chip(r.ac ? "Ver en continua" : "Ver en alterna", false);
+            mode.setOnClickListener(v -> {
+                ink.setSimulating(true, !r.ac);
+                showResults(tab);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), Ui.dp(this, 8));
+            tabs.addView(mode, lp);
+        }
+        box.addView(tabs);
+        String text = tab == 0 ? table(r) : (r.error != null ? r.error : r.steps);
+        TextView body = Ui.text(this, text, 13, paperDark ? 0xFFE5E7EB : 0xFF1F2937, false);
+        body.setTypeface(android.graphics.Typeface.MONOSPACE);
+        body.setTextIsSelectable(true);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.addView(body);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(hs);
+        box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(getResources().getDisplayMetrics().heightPixels * 0.45f)));
+        OptionDock.Action copy = new OptionDock.Action("Copiar", false, () -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Circuito", text));
+            Ui.toast(this, "Copiado");
+        });
+        dock.show(r.ac ? "Resultados en alterna (" + Circuit.si(r.freq, "Hz") + ")" : "Resultados en continua", box,
+                copy, new OptionDock.Action("Cerrar", true, null));
+    }
+
+    private static String table(Circuit.Result r) {
+        if (r.error != null) return r.error;
+        StringBuilder s = new StringBuilder();
+        s.append(String.format(java.util.Locale.ROOT, "%-6s %-18s %-18s %-12s%n", "", "V", "I", "P"));
+        for (Circuit.Elem e : r.elems) {
+            if (!e.simulated) {
+                s.append(String.format(java.util.Locale.ROOT, "%-6s %s%n", e.name, e.problem));
+                continue;
+            }
+            s.append(String.format(java.util.Locale.ROOT, "%-6s %-18s %-18s %-12s%n", e.name, Circuit.phasor(e.v, "V", r.ac),
+                    Circuit.phasor(e.i, "A", r.ac), Circuit.si(e.p, "W")));
+        }
+        s.append('\n');
+        for (int n = 1; n < r.nodeV.length; n++) {
+            s.append("V").append(n).append(" = ").append(r.floating[n] ? "suelto" : Circuit.phasor(r.nodeV[n], "V", r.ac)).append('\n');
+        }
+        s.append("\nEntregada: ").append(Circuit.si(r.delivered, "W")).append("   Absorbida: ").append(Circuit.si(r.absorbed, "W"));
+        boolean ok = Math.abs(r.delivered - r.absorbed) <= 1e-6 * Math.max(r.delivered, 1e-9) + 1e-12;
+        s.append(ok ? "   ✓ cuadra" : "").append('\n');
+        s.append("\nV: de la primera punta a la segunda.  P > 0 absorbe, P < 0 entrega.\n");
+        for (String w : r.warnings) s.append("• ").append(w).append('\n');
+        return s.toString();
+    }
+
+    // ---- Rueda de componentes y calculadora en burbuja ----
+
+    private RadialMenu radial;
+    private View calcCatcher, calcCard;
+
+    /** Los grupos de la rueda: los mismos del dock de componentes. */
+    private RadialMenu.Group[] radialGroups() {
+        int[] icons = {ShapeTools.RESISTOR, ShapeTools.VOLTAGE, ShapeTools.DIODE, ShapeTools.VOLTMETER, ShapeTools.AND};
+        String[] short_ = {"Pasivos", "Fuentes", "Semicond.", "Medición", "Lógica"};
+        RadialMenu.Group[] out = new RadialMenu.Group[CIRCUIT_GROUPS.length];
+        for (int g2 = 0; g2 < out.length; g2++) {
+            ArrayList<Integer> kinds = new ArrayList<>();
+            ArrayList<String> names = new ArrayList<>();
+            for (int i = 0; i < CIRCUIT_KINDS.length; i++) {
+                if (CIRCUIT_GROUP[i] != g2) continue;
+                kinds.add(CIRCUIT_KINDS[i]);
+                names.add(CIRCUIT_NAMES[i].replace("Compuerta ", "").replace("Transistor ", "").replace("Fuente de ", "F. "));
+            }
+            int[] k = new int[kinds.size()];
+            for (int i = 0; i < k.length; i++) k[i] = kinds.get(i);
+            out[g2] = new RadialMenu.Group(short_[g2], icons[g2], k, names.toArray(new String[0]));
+        }
+        return out;
+    }
+
+    @Override
+    public void onCircuitTap(int page, float x, float y, float sx, float sy) {
+        closeCalc(true);
+        if (radial != null) {
+            stage.removeView(radial);
+            radial = null;
+            return;
+        }
+        radial = new RadialMenu(this, radialGroups(), sx, sy, paperDark, new RadialMenu.Listener() {
+            @Override
+            public void onPick(int kind) {
+                closeRadial();
+                Ink.Stroke st = ink.placeComponentAt(page, kind, x, y);
+                if (st != null) openCalc(page, st);
+            }
+
+            @Override
+            public void onClose() {
+                closeRadial();
+            }
+        });
+        stage.addView(radial, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        hintOnce("radialHint", "Elige una categoría y luego el componente: queda donde tocaste. El centro vuelve atrás");
+    }
+
+    private void closeRadial() {
+        if (radial == null) return;
+        View r = radial;
+        radial = null;
+        r.animate().alpha(0).scaleX(0.92f).scaleY(0.92f).setDuration(140).withEndAction(() -> stage.removeView(r)).start();
+    }
+
+    /** La unidad que pone el componente. */
+    private static String unitOf(int kind) {
+        switch (kind) {
+            case ShapeTools.RESISTOR: case ShapeTools.VAR_RESISTOR: case ShapeTools.LAMP: case ShapeTools.MOTOR: return "Ω";
+            case ShapeTools.CAPACITOR: case ShapeTools.POLAR_CAP: case ShapeTools.CRYSTAL: return "F";
+            case ShapeTools.INDUCTOR: return "H";
+            case ShapeTools.VOLTAGE: case ShapeTools.BATTERY: case ShapeTools.AC: case ShapeTools.ZENER: return "V";
+            case ShapeTools.CURRENT: case ShapeTools.FUSE: return "A";
+            default: return null;
+        }
+    }
+
+    /** 4700 → {"4.7", "k"}. */
+    private static String[] engineering(double v) {
+        if (Double.isNaN(v)) return new String[] {"", ""};
+        if (v == 0) return new String[] {"0", ""};
+        String[] p = {"p", "n", "µ", "m", "", "k", "M"};
+        int e = (int) Math.floor(Math.log10(Math.abs(v)) / 3);
+        e = Math.max(-4, Math.min(2, e));
+        double m = v / Math.pow(1000, e);
+        String num = new java.math.BigDecimal(m).round(new java.math.MathContext(6)).stripTrailingZeros().toPlainString();
+        return new String[] {num, p[e + 4]};
+    }
+
+    /**
+     * La calculadora junto al componente: número, prefijo (p n µ m k M) y la unidad
+     * que pone el componente; en una fuente alterna, también fase y frecuencia.
+     * Sin el teclado de la tablet.
+     */
+    private void openCalc(int page, Ink.Stroke component) {
+        closeCalc(true);
+        ShapeTools.Spec spec = component.shape;
+        if (spec == null) return;
+        int kind = spec.kind;
+        String unit = unitOf(kind);
+        boolean sw = Circuit.isSwitch(kind);
+        Ink.Page pg = ink.pageAtIndex(page);
+        Ink.Item labelItem = null;
+        if (pg != null && spec.label != null) for (Ink.Item it : pg.items) if (it.id.equals(spec.label)) labelItem = it;
+        String[] nv = InkView.splitLabel(labelItem == null ? null : labelItem.text);
+        if (unit == null && !sw) {
+            // Diodos, transistores, fuentes dependientes…: con texto.
+            textValueDialog(page, component, labelItem == null ? "" : labelItem.text);
+            return;
+        }
+        final String id = component.id;
+        final String name = nv[0];
+        boolean ac = kind == ShapeTools.AC;
+        Circuit.Value v0 = Circuit.parse(nv[1]);
+        // Campos: 0 valor, 1 fase, 2 frecuencia. {número, prefijo}
+        String[][] fields = {engineering(v0.value), {v0.angle == 0 ? "" : new java.math.BigDecimal(v0.angle).stripTrailingZeros().toPlainString(), ""},
+                engineering(v0.freq)};
+        int[] field = {0};
+        boolean[] closedSw = {Circuit.closed(new Circuit.Part(id, spec, nv[0], nv[1]))};
+        int dark = paperDark ? 1 : 0;
+        int cardBg = dark == 1 ? 0xFF1F2937 : 0xFFFFFFFF, text = dark == 1 ? 0xFFF3F4F6 : 0xFF111827, keyBg = dark == 1 ? 0xFF374151 : 0xFFF1F5F9;
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 12);
+        card.setPadding(pad, pad, pad, pad);
+        card.setBackground(Ui.round(cardBg, Ui.dp(this, 22)));
+        card.setElevation(Ui.dp(this, 16));
+        card.setClickable(true);
+
+        // Cabecera: nombre (tocarlo: escribir con letras), tipo, girar y borrar.
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(this, name.isEmpty() ? "Nombre" : name, 17, text, true);
+        title.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 6), 0);
+        title.setOnClickListener(v -> {
+            closeCalc(false);
+            Ink.Stroke now = ink.strokeById(page, id);
+            if (now != null) textValueDialog(page, now, nv[0] + (nv[1].isEmpty() ? "" : "\n" + nv[1]));
+        });
+        head.addView(title);
+        String kindName = "";
+        for (int i = 0; i < CIRCUIT_KINDS.length; i++) if (CIRCUIT_KINDS[i] == kind) kindName = CIRCUIT_NAMES[i];
+        head.addView(Ui.text(this, kindName, 12, dark == 1 ? 0xFF9CA3AF : 0xFF6B7280, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(calcKey("⟳", keyBg, text, 36, 36, 16, () -> {
+            ink.rotateComponent(page, id);
+            Ink.Stroke now = ink.strokeById(page, id);
+            if (now != null) repositionCalc(page, now);
+        }));
+        head.addView(calcKey("✕", dark == 1 ? 0xFF4C1D1D : 0xFFFEF2F2, 0xFFB91C1C, 36, 36, 16, () -> {
+            closeCalc(false);
+            ink.deleteComponent(page, id);
+        }));
+        card.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40)));
+
+        TextView display = Ui.text(this, "", 26, 0xFFF8FAFC, true);
+        display.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        display.setSingleLine(true);
+        display.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        display.setBackground(Ui.round(0xFF0F172A, Ui.dp(this, 14)));
+        Runnable[] refresh = new Runnable[1];
+        ArrayList<TextView> prefixKeys = new ArrayList<>();
+        ArrayList<TextView> fieldTabs = new ArrayList<>();
+        String[] PREFIXES = {"p", "n", "µ", "m", "k", "M"};
+        java.util.function.Supplier<String> value = () -> {
+            if (sw) return closedSw[0] ? "cerrado" : "abierto";
+            String n0 = fields[0][0];
+            if (n0.isEmpty() || n0.equals("-")) return "";
+            StringBuilder b = new StringBuilder(n0).append(' ').append(fields[0][1]).append(unit);
+            if (ac && !fields[1][0].isEmpty() && !fields[1][0].equals("0")) b.append(" ∠").append(fields[1][0]).append('°');
+            if (ac && !fields[2][0].isEmpty()) b.append(' ').append(fields[2][0]).append(' ').append(fields[2][1]).append("Hz");
+            return b.toString();
+        };
+        refresh[0] = () -> {
+            String[] f = fields[field[0]];
+            String u = field[0] == 1 ? "°" : field[0] == 2 ? "Hz" : unit;
+            display.setText(sw ? (closedSw[0] ? "Cerrado" : "Abierto") : (f[0].isEmpty() ? "0" : f[0]) + " " + f[1] + u);
+            for (int i = 0; i < prefixKeys.size(); i++) {
+                boolean on = PREFIXES[i].equals(f[1]);
+                prefixKeys.get(i).setBackground(press(on ? 0xFF0F766E : (dark == 1 ? 0xFF134E4A : 0xFFE6F4F1), 10));
+                prefixKeys.get(i).setTextColor(on ? 0xFFFFFFFF : (dark == 1 ? 0xFF99F6E4 : 0xFF0F766E));
+                prefixKeys.get(i).setEnabled(field[0] != 1);
+                prefixKeys.get(i).setAlpha(field[0] == 1 ? 0.35f : 1);
+            }
+            for (int i = 0; i < fieldTabs.size(); i++) {
+                boolean on = i == field[0];
+                fieldTabs.get(i).setBackground(Ui.round(on ? (dark == 1 ? 0xFFE5E7EB : 0xFF0F172A) : keyBg, Ui.dp(this, 10)));
+                fieldTabs.get(i).setTextColor(on ? (dark == 1 ? 0xFF0F172A : 0xFFFFFFFF) : text);
+            }
+        };
+        Runnable done = () -> {
+            closeCalc(false);
+            Ink.Stroke now = ink.strokeById(page, id);
+            if (now != null) ink.setLabel(page, now, name, value.get());
+        };
+        calcCommit = done;
+
+        if (ac) {
+            // Alterna: valor, fase y frecuencia.
+            LinearLayout tabs = new LinearLayout(this);
+            String[] tn = {"Valor", "Fase ∠", "Frecuencia"};
+            for (int i = 0; i < 3; i++) {
+                int which = i;
+                TextView t = Ui.text(this, tn[i], 13, text, true);
+                t.setGravity(Gravity.CENTER);
+                t.setOnClickListener(v -> {
+                    field[0] = which;
+                    refresh[0].run();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 34), 1);
+                lp.setMargins(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 2));
+                tabs.addView(t, lp);
+                fieldTabs.add(t);
+            }
+            card.addView(tabs);
+        }
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56));
+        dl.topMargin = Ui.dp(this, 6);
+        card.addView(display, dl);
+
+        if (sw) {
+            // Un interruptor: abierto o cerrado, sin números.
+            LinearLayout row = new LinearLayout(this);
+            for (int i = 0; i < 2; i++) {
+                boolean closing = i == 1;
+                TextView b = calcKey(closing ? "Cerrado" : "Abierto", keyBg, text, 0, 56, 17, () -> {
+                    closedSw[0] = closing;
+                    refresh[0].run();
+                    done.run();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 56), 1);
+                lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3), 0);
+                row.addView(b, lp);
+            }
+            card.addView(row);
+        } else {
+            LinearLayout pre = new LinearLayout(this);
+            for (String p : PREFIXES) {
+                TextView b = calcKey(p, keyBg, text, 0, 38, 15, () -> {
+                    String[] f = fields[field[0]];
+                    if (f[0].isEmpty()) f[0] = "1";
+                    f[1] = p.equals(f[1]) ? "" : p;
+                    refresh[0].run();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1);
+                lp.setMargins(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 2));
+                pre.addView(b, lp);
+                prefixKeys.add(b);
+            }
+            card.addView(pre);
+            String[] keys = {"7", "8", "9", "⌫", "4", "5", "6", "±", "1", "2", "3", ac ? "∠" : "Aa", "0", ".", "C", "✓"};
+            android.widget.GridLayout grid = new android.widget.GridLayout(this);
+            grid.setColumnCount(4);
+            int cell = Ui.dp(this, 59), gap = Ui.dp(this, 3);
+            for (String k : keys) {
+                boolean digit = k.matches("[0-9.]");
+                int bg = k.equals("✓") ? 0xFF0F766E : k.equals("⌫") || k.equals("C") ? (dark == 1 ? 0xFF4C1D1D : 0xFFFEE2E2) : digit ? keyBg : (dark == 1 ? 0xFF4B5563 : 0xFFE2E8F0);
+                int fg2 = k.equals("✓") ? 0xFFFFFFFF : k.equals("⌫") || k.equals("C") ? (dark == 1 ? 0xFFFCA5A5 : 0xFF991B1B) : text;
+                TextView b = calcKey(k, bg, fg2, 0, 50, 20, () -> {
+                    String[] f = fields[field[0]];
+                    switch (k) {
+                        case "✓": done.run(); return;
+                        case "C": f[0] = ""; f[1] = ""; break;
+                        case "⌫": f[0] = f[0].isEmpty() ? "" : f[0].substring(0, f[0].length() - 1); break;
+                        case "±": f[0] = f[0].startsWith("-") ? f[0].substring(1) : "-" + f[0]; break;
+                        case "∠": field[0] = 1; break;
+                        case "Aa": {
+                            closeCalc(false);
+                            Ink.Stroke now = ink.strokeById(page, id);
+                            if (now != null) textValueDialog(page, now, nv[0] + (nv[1].isEmpty() ? "" : "\n" + nv[1]));
+                            return;
+                        }
+                        case ".": if (!f[0].contains(".")) f[0] = (f[0].isEmpty() ? "0" : f[0]) + "."; break;
+                        default: if (f[0].replace("-", "").replace(".", "").length() < 7) f[0] = f[0].equals("0") ? k : f[0] + k;
+                    }
+                    refresh[0].run();
+                });
+                android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+                lp.width = cell;
+                lp.height = Ui.dp(this, 50);
+                lp.setMargins(gap, gap, gap, gap);
+                grid.addView(b, lp);
+            }
+            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gl.gravity = Gravity.CENTER_HORIZONTAL;
+            gl.topMargin = Ui.dp(this, 4);
+            card.addView(grid, gl);
+        }
+        refresh[0].run();
+
+        // Tocar fuera guarda y cierra (la hoja no recibe ese toque).
+        View catcher = new View(this);
+        catcher.setOnClickListener(v -> done.run());
+        stage.addView(catcher, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        int w = Ui.dp(this, 284);
+        stage.addView(card, new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
+        calcCatcher = catcher;
+        calcCard = card;
+        repositionCalc(page, component);
+        card.setPivotX(0);
+        card.setAlpha(0);
+        card.setScaleX(0.85f);
+        card.setScaleY(0.85f);
+        card.animate().alpha(1).scaleX(1).scaleY(1).setDuration(260).setInterpolator(new android.view.animation.OvershootInterpolator(1.3f)).start();
+    }
+
+    private Runnable calcCommit;
+
+    /** La burbuja al lado del componente: a su derecha si cabe; si no, a su izquierda. */
+    private void repositionCalc(int page, Ink.Stroke component) {
+        View card = calcCard;
+        if (card == null || component.shape == null) return;
+        card.post(() -> {
+            ShapeTools.Spec sp = component.shape;
+            float[] a = ink.toScreen(page, Math.max(sp.x0, sp.x1), (sp.y0 + sp.y1) / 2);
+            float[] b = ink.toScreen(page, Math.min(sp.x0, sp.x1), (sp.y0 + sp.y1) / 2);
+            int w = card.getWidth(), h = card.getHeight(), m = Ui.dp(this, 16);
+            float x = a[0] + Ui.dp(this, 40);
+            if (x + w > stage.getWidth() - m) {
+                x = b[0] - Ui.dp(this, 40) - w;
+                card.setPivotX(w);
+            }
+            x = Math.max(m, Math.min(stage.getWidth() - w - m, x));
+            float y = Math.max(inTop + m, Math.min(stage.getHeight() - h - m - inBottom, a[1] - h / 2f));
+            card.setTranslationX(x);
+            card.setTranslationY(y);
+            card.setPivotY(h / 2f);
+        });
+    }
+
+    /** Cierra la calculadora; `commit`: guarda lo escrito. */
+    private void closeCalc(boolean commit) {
+        Runnable c = calcCommit;
+        calcCommit = null;
+        View card = calcCard, catcher = calcCatcher;
+        calcCard = null;
+        calcCatcher = null;
+        if (catcher != null) stage.removeView(catcher);
+        if (card != null) card.animate().alpha(0).scaleX(0.9f).scaleY(0.9f).setDuration(140).withEndAction(() -> stage.removeView(card)).start();
+        if (commit && c != null) c.run();
+    }
+
+    private android.graphics.drawable.Drawable press(int color, int radiusDp) {
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000000),
+                Ui.round(color, Ui.dp(this, radiusDp)), null);
+    }
+
+    private TextView calcKey(String label, int bg, int fg2, int wDp, int hDp, int textSp, Runnable run) {
+        TextView t = Ui.text(this, label, textSp, fg2, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(press(bg, 14));
+        t.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            run.run();
+        });
+        if (wDp > 0) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, wDp), Ui.dp(this, hDp));
+            lp.leftMargin = Ui.dp(this, 4);
+            t.setLayoutParams(lp);
+        }
+        return t;
+    }
+
+    @Override
+    public void onValueRequest(int page, Ink.Stroke component, String current) {
+        openCalc(page, component);
+    }
+
+    /** Nombre y valor con letras (lo que no cabe en la calculadora: 2·V(R1), un nombre propio…). */
+    private void textValueDialog(int page, Ink.Stroke component, String current) {
+        String[] parts = InkView.splitLabel(current);
+        String prefix = component.shape != null ? ShapeTools.prefix(component.shape.kind) : "";
+        EditText name = dock.field(parts[0], prefix.isEmpty() ? "Nombre" : "Nombre (" + prefix + "1)");
+        name.setSingleLine(true);
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        EditText field = dock.field(parts[1], "Valor: 10 kΩ");
+        field.setSingleLine(true);
+        field.setSelection(parts[1].length());
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 18);
+        box.setPadding(pad, 0, pad, Ui.dp(this, 8));
+        box.addView(name);
         box.addView(field);
         LinearLayout units = new LinearLayout(this);
         units.setGravity(Gravity.CENTER);
@@ -2026,13 +2774,19 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         unitScroll.setHorizontalScrollBarEnabled(false);
         unitScroll.addView(units);
         box.addView(unitScroll);
-        dock.show("Valor", box, new OptionDock.Action("Cancelar", false, null),
-                new OptionDock.Action("Guardar", true, () -> ink.setValue(page, component, field.getText().toString())));
+        dock.show("Nombre y valor", box, new OptionDock.Action("Cancelar", false, null),
+                new OptionDock.Action("Guardar", true, () -> ink.setLabel(page, component, name.getText().toString(), field.getText().toString())));
         dock.focus(field);
     }
 
     @Override
     public void onTextRequest(int page, Ink.Item item, float x, float y) {
+        // En modo Word (o un texto con formato) se escribe sobre la hoja, con la cinta.
+        if (wordMode || (item != null && item.rich != null)) {
+            if (!wordMode) enterWordMode();
+            startRichEdit(page, item, x, y);
+            return;
+        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = Ui.dp(this, 18);
@@ -2492,7 +3246,9 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        if (request == PICK_IMAGE) insertImage(uri);
+        if (request == PICK_DOCX) importWordHere(uri);
+        else if (request == SAVE_DOCX) saveWordTo(uri);
+        else if (request == PICK_IMAGE) insertImage(uri);
         else if (request == PICK_PDF) importPdf(uri);
         else if (request == PICK_PPTX) importDeck(uri);
         else if (request == PICK_TEXT) importText(uri);
@@ -2922,6 +3678,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (dock.isOpen()) dock.close();
+        else if (wordMode) exitWordMode();
         else if (designer != null) closeDesigner();
         else super.onBackPressed();
     }
@@ -2961,6 +3718,503 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             }
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    // ---- Modo Word: la barra se vuelve la cinta de Word y se escribe con formato sobre la hoja ----
+
+    private static final int PICK_DOCX = 7, SAVE_DOCX = 8;
+    private static final int WORD_BLUE = 0xFF2B579A;
+    private boolean wordMode;
+    private LinearLayout wordBar;
+    private WordKit.Home wordHome;
+    private WordKit.Edit wordEdit;
+    private Ink.Item wordItem;
+    private int wordPage = -1;
+    private int toolBeforeWord = InkView.PEN;
+    private Object wordBack;
+    private final Runnable wordSaver = () -> saveRichEdit(false);
+    private final android.view.Choreographer.FrameCallback wordFollow = new android.view.Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long t) {
+            if (wordItem == null) return;
+            followWord();
+            android.view.Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
+
+    private final WordKit.Target wordTarget = new WordKit.Target() {
+        @Override
+        public EditText edit() {
+            if (wordItem == null) startRichEdit(index, null, WordKit.MARGIN, belowContent(index));
+            return wordEdit;
+        }
+
+        @Override
+        public float basePt() {
+            return wordItem != null ? wordItem.size / WordKit.PT : WordKit.BASE_PT;
+        }
+
+        @Override
+        public void changed() {
+            main.removeCallbacks(wordSaver);
+            main.postDelayed(wordSaver, 1500);
+            if (wordHome != null) wordHome.refresh();
+        }
+    };
+
+    /** Debajo de lo último escrito en la página (o arriba, en el margen). */
+    private float belowContent(int page) {
+        Ink.Page p = ink.pageAtIndex(page);
+        float y = WordKit.MARGIN;
+        if (p == null) return y;
+        for (Ink.Item it : p.items) {
+            float h = it.isImage() || it.isTable() ? it.h : new PageRenderer(this).textHeight(it);
+            y = Math.max(y, it.y + h + 12);
+        }
+        return Math.min(Ink.H - WordKit.MARGIN, y);
+    }
+
+    private void toggleWordMode() {
+        if (wordMode) exitWordMode();
+        else enterWordMode();
+    }
+
+    private void enterWordMode() {
+        if (wordMode) return;
+        wordMode = true;
+        dock.close();
+        closeDockNow();
+        if (designer != null) closeDesigner();
+        if (wordBar == null) buildWordBar();
+        toolBeforeWord = ink.tool == InkView.TEXT ? InkView.PEN : ink.tool;
+        setTool(InkView.TEXT);
+        android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f);
+        // Las barras de la hoja suben y se desvanecen; la cinta baja en su lugar.
+        for (View v : new View[] {bar, palette, barTab, colorsTab, shapeBar}) {
+            if (v == null || v.getVisibility() != View.VISIBLE) continue;
+            v.animate().cancel();
+            v.animate().alpha(0).translationY(-Ui.dp(this, 28)).scaleX(0.97f).setDuration(220).setInterpolator(ease)
+                    .withEndAction(() -> v.setVisibility(View.GONE)).start();
+        }
+        wordBar.setVisibility(View.VISIBLE);
+        wordBar.setAlpha(0);
+        wordBar.setTranslationY(-Ui.dp(this, 48));
+        wordBar.setScaleX(0.96f);
+        wordBar.animate().alpha(1).translationY(0).scaleX(1).setStartDelay(110).setDuration(340).setInterpolator(ease).start();
+        wordBar.post(() -> ink.topInset = wordBar.getBottom() + Ui.dp(this, 8));
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.window.OnBackInvokedCallback cb = this::exitWordMode;
+            wordBack = cb;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+        }
+        hintOnce("wordHint", "Modo Word: toca la hoja donde quieras escribir. «Archivo» abre o guarda un Word");
+    }
+
+    private void exitWordMode() {
+        if (!wordMode) return;
+        saveRichEdit(true);
+        wordMode = false;
+        if (Build.VERSION.SDK_INT >= 33 && wordBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) wordBack);
+            wordBack = null;
+        }
+        android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f);
+        wordBar.animate().cancel();
+        wordBar.animate().alpha(0).translationY(-Ui.dp(this, 48)).scaleX(0.96f).setStartDelay(0).setDuration(220).setInterpolator(ease)
+                .withEndAction(() -> wordBar.setVisibility(View.GONE)).start();
+        // Las barras vuelven nuevas (así quedan como estaban, plegadas o no).
+        buildBars();
+        setTool(toolBeforeWord);
+        for (View v : new View[] {bar, palette, barTab, colorsTab}) {
+            if (v == null || v.getVisibility() != View.VISIBLE) continue;
+            float a = v.getAlpha();
+            v.setAlpha(0);
+            v.setTranslationY(v.getTranslationY() - Ui.dp(this, 28));
+            v.animate().alpha(a).translationYBy(Ui.dp(this, 28)).setStartDelay(90).setDuration(320).setInterpolator(ease).start();
+        }
+    }
+
+    /** La cinta: barra azul con el título y la pestaña Archivo, Inicio, Insertar, Diseño y Vista. */
+    private void buildWordBar() {
+        NoteTheme th = new NoteTheme(this);
+        wordBar = new LinearLayout(this);
+        wordBar.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable card = Ui.round(th.bar, Ui.dp(this, 14));
+        wordBar.setBackground(card);
+        wordBar.setClipToOutline(true);
+        wordBar.setElevation(Ui.dp(this, 10));
+
+        LinearLayout strip = new LinearLayout(this);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setBackgroundColor(WORD_BLUE);
+        strip.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+        IconView back = new IconView(this, IconView.BACK, 0xFFFFFFFF, "Salir del modo Word");
+        back.setOnClickListener(v -> exitWordMode());
+        strip.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        IconView un = new IconView(this, IconView.UNDO, 0xFFFFFFFF, "Deshacer");
+        un.setOnClickListener(v -> {
+            saveRichEdit(true);
+            ink.undo();
+        });
+        strip.addView(un, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        IconView re = new IconView(this, IconView.REDO, 0xFFFFFFFF, "Rehacer");
+        re.setOnClickListener(v -> {
+            saveRichEdit(true);
+            ink.redo();
+        });
+        strip.addView(re, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        TextView name = Ui.text(this, notebook.title + "  ·  Modo Word", 14, 0xFFFFFFFF, false);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        strip.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView pen = Ui.text(this, "✎  Volver al lápiz", 13, 0xFFFFFFFF, true);
+        pen.setGravity(Gravity.CENTER);
+        pen.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        pen.setBackground(Ui.round(0x33FFFFFF, Ui.dp(this, 14)));
+        pen.setOnClickListener(v -> exitWordMode());
+        strip.addView(pen, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 30)));
+        wordBar.addView(strip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 42)));
+
+        Ribbon rb = new Ribbon(this, th, WORD_BLUE);
+        rb.fileTab(this::wordFileMenu);
+        rb.tab("Inicio");
+        wordHome = WordKit.home(rb, this, th, dock, wordTarget);
+        rb.tab("Insertar");
+        rb.group("Texto").button(IconView.TEXT, "Cuadro de\ntexto", () -> {
+            saveRichEdit(true);
+            Ui.toast(this, "Toca la hoja donde va el cuadro");
+        });
+        rb.group("Ilustraciones").button(IconView.IMAGE, "Imágenes", () -> {
+            saveRichEdit(true);
+            insertMenu();
+        }).button(IconView.TABLE, "Tabla", () -> {
+            saveRichEdit(true);
+            insertMenu();
+        });
+        rb.group("Páginas").button(IconView.PLUS, "Página en\nblanco", () -> {
+            saveRichEdit(true);
+            Ink.Page p = store.insertPage(notebook, index + 1, false);
+            p.background = Ink.PLAIN;
+            store.savePage(p);
+            sync.sendNotebook(notebook);
+            sync.sendPage(p);
+            loadPages(index + 1);
+            ink.scrollToPage(index, true);
+        });
+        rb.tab("Diseño");
+        rb.group("Fondo de página").button(IconView.PAGE, "En blanco", () -> ink.setBackground(Ink.PLAIN))
+                .button(IconView.PAGE, "Renglones", () -> ink.setBackground(Ink.LINES))
+                .button(IconView.GRID_DOC, "Cuadrícula", () -> ink.setBackground(Ink.GRID));
+        rb.tab("Vista");
+        rb.group("Zoom").button(IconView.FIT, "Una\npágina", () -> ink.fitWholePage()).button(IconView.EXPAND, "Ancho de\npágina", () -> ink.fitWidth());
+        rb.select(0);
+        wordBar.addView(rb.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int m = Ui.dp(this, 12);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        lp.setMargins(inLeft + m, inTop + m, inRight + m, 0);
+        wordBar.setVisibility(View.GONE);
+        stage.addView(wordBar, lp);
+    }
+
+    private void wordFileMenu() {
+        saveRichEdit(true);
+        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        tiles.add(new OptionDock.Tile(glyph(IconView.IMPORT), "Abrir un Word (.docx) en este cuaderno", false, () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+            startActivityForResult(i, PICK_DOCX);
+        }));
+        tiles.add(new OptionDock.Tile(glyph(IconView.DOC), "Guardar como Word (.docx)", false, () -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                    .putExtra(Intent.EXTRA_TITLE, notebook.title + ".docx");
+            startActivityForResult(i, SAVE_DOCX);
+        }));
+        tiles.add(new OptionDock.Tile(glyph(IconView.EXPORT), "Exportar (PDF, imagen…)", false, this::exportMenu).stays());
+        tiles.add(new OptionDock.Tile(glyph(IconView.BACK), "Salir del modo Word", false, this::exitWordMode));
+        dock.tiles("Archivo", tiles);
+    }
+
+    /** Abre (o crea) un cuadro con formato encima de la hoja, en su sitio y a su escala. */
+    private void startRichEdit(int page, Ink.Item hit, float x, float y) {
+        saveRichEdit(true);
+        Ink.Page p = ink.pageAtIndex(page);
+        if (p == null) return;
+        Ink.Item it = hit;
+        if (it == null) {
+            it = new Ink.Item(Ink.newId(), "text");
+            // Cerca del margen se pega a él, como en Word.
+            if (x < WordKit.MARGIN + 50) x = WordKit.MARGIN;
+            it.x = x;
+            it.y = Math.max(16, y - 14);
+            it.w = Math.max(240, Ink.W - WordKit.MARGIN - x);
+            it.size = WordKit.BASE_PT * WordKit.PT;
+            it.color = 0xFF000000;
+            it.rich = "[]";
+        }
+        wordItem = it;
+        wordPage = page;
+        if (wordEdit == null) {
+            wordEdit = new WordKit.Edit(this);
+            wordEdit.setBackground(null);
+            wordEdit.setPadding(0, 0, 0, 0);
+            wordEdit.setGravity(Gravity.TOP | Gravity.START);
+            wordEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            wordEdit.setHorizontallyScrolling(false);
+            wordEdit.setPivotX(0);
+            wordEdit.setPivotY(0);
+            wordEdit.onSelection = () -> {
+                if (wordHome != null) wordHome.refresh();
+            };
+            wordEdit.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    if (wordItem != null) wordTarget.changed();
+                }
+            });
+        }
+        WordKit.Edit e = wordEdit;
+        e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, it.size);
+        e.setTextColor(paperDark ? 0xFFE5E7EB : it.color);
+        e.setLineSpacing(0, WordKit.LINE_SPACING);
+        e.setTypeface(android.graphics.Typeface.SANS_SERIF);
+        android.text.SpannableStringBuilder text = it.rich != null ? WordKit.build(it.text, it.rich) : new android.text.SpannableStringBuilder(it.text == null ? "" : it.text);
+        if (Build.VERSION.SDK_INT >= 26) e.setJustificationMode(WordKit.justified(text) ? android.text.Layout.JUSTIFICATION_MODE_INTER_WORD : android.text.Layout.JUSTIFICATION_MODE_NONE);
+        e.setText(text);
+        if (e.getParent() != null) ((ViewGroup) e.getParent()).removeView(e);
+        stage.addView(e, stage.indexOfChild(ink) + 1, new FrameLayout.LayoutParams(Math.round(it.w), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
+        ink.setEditing(it.id);
+        followWord();
+        final float tapX = x - it.x, tapY = y - it.y;
+        final boolean existing = hit != null;
+        e.post(() -> {
+            int off = existing ? e.getOffsetForPosition(tapX, tapY) : e.length();
+            e.setSelection(Math.max(0, Math.min(e.length(), off < 0 ? e.length() : off)));
+            e.requestFocus();
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(e, 0);
+            if (wordHome != null) wordHome.refresh();
+        });
+        android.view.Choreographer.getInstance().removeFrameCallback(wordFollow);
+        android.view.Choreographer.getInstance().postFrameCallback(wordFollow);
+    }
+
+    /** El cuadro sigue a la hoja al moverla o hacer zoom, y la hoja sube si el teclado lo taparía. */
+    private void followWord() {
+        if (wordItem == null || wordEdit == null) return;
+        float k = ink.viewScale();
+        float[] at = ink.toScreen(wordPage, wordItem.x, wordItem.y);
+        wordEdit.setScaleX(k);
+        wordEdit.setScaleY(k);
+        wordEdit.setTranslationX(at[0]);
+        wordEdit.setTranslationY(at[1]);
+        android.text.Layout l = wordEdit.getLayout();
+        if (l == null || !wordEdit.hasFocus()) return;
+        int line = l.getLineForOffset(Math.max(0, wordEdit.getSelectionEnd()));
+        float caretBottom = at[1] + l.getLineBottom(line) * k, caretTop = at[1] + l.getLineTop(line) * k;
+        int ime = 0;
+        if (Build.VERSION.SDK_INT >= 30 && root.getRootWindowInsets() != null) {
+            ime = root.getRootWindowInsets().getInsets(android.view.WindowInsets.Type.ime()).bottom;
+        }
+        float visibleBottom = stage.getHeight() - Math.max(ime, inBottom) - Ui.dp(this, 24);
+        float visibleTop = wordBar != null && wordBar.getVisibility() == View.VISIBLE ? wordBar.getBottom() + Ui.dp(this, 8) : inTop;
+        if (caretBottom > visibleBottom) ink.panBy(0, visibleBottom - caretBottom);
+        else if (caretTop < visibleTop && caretBottom - caretTop < visibleBottom - visibleTop) ink.panBy(0, visibleTop - caretTop);
+    }
+
+    /** Guarda lo escrito en el cuadro; `close`: además lo cierra y se ve ya pintado en la hoja. */
+    private void saveRichEdit(boolean close) {
+        main.removeCallbacks(wordSaver);
+        if (wordItem == null || wordEdit == null) return;
+        android.text.Editable e = wordEdit.getText();
+        Ink.Item it = wordItem;
+        ink.putRich(wordPage, it, e.toString(), WordKit.spans(e).toString());
+        if (!close) return;
+        wordItem = null;
+        android.view.Choreographer.getInstance().removeFrameCallback(wordFollow);
+        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(wordEdit.getWindowToken(), 0);
+        wordEdit.clearFocus();
+        stage.removeView(wordEdit);
+        ink.setEditing(null);
+        wordPage = -1;
+    }
+
+    /** Un Word en este cuaderno: su texto con formato, repartido en páginas en blanco como en Word. */
+    private void importWordHere(Uri uri) {
+        Ui.toast(this, "Abriendo el Word…");
+        new Thread(() -> {
+            String html = null;
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[1 << 16];
+                for (int k; (k = in.read(buf)) > 0; ) bytes.write(buf, 0, k);
+                if (Native.available()) html = Native.docxToHtml(bytes.toByteArray());
+            } catch (java.io.IOException | RuntimeException | OutOfMemoryError | UnsatisfiedLinkError e) {
+                android.util.Log.w("SyncTablet", "abrir Word en el cuaderno", e);
+            }
+            String got = html;
+            main.post(() -> {
+                if (got == null) {
+                    Ui.toast(this, "No se pudo leer ese Word");
+                    return;
+                }
+                placeWord(DocActivity.fromHtml(this, Ink.newId(), got));
+            });
+        }, "word").start();
+    }
+
+    private void placeWord(android.text.Spanned doc) {
+        saveRichEdit(true);
+        android.text.SpannableStringBuilder all = new android.text.SpannableStringBuilder(doc);
+        // Tablas como texto con tabuladores; las imágenes se quedan fuera (se ponen aparte en la hoja).
+        int images = 0;
+        for (DocActivity.TableSpan ts : all.getSpans(0, all.length(), DocActivity.TableSpan.class)) {
+            int st = all.getSpanStart(ts), en = all.getSpanEnd(ts);
+            all.removeSpan(ts);
+            all.replace(st, en, ts.plainText());
+        }
+        for (android.text.style.ImageSpan im : all.getSpans(0, all.length(), android.text.style.ImageSpan.class)) {
+            int st = all.getSpanStart(im), en = all.getSpanEnd(im);
+            all.removeSpan(im);
+            all.delete(st, en);
+            images++;
+        }
+        float base = WordKit.BASE_PT * WordKit.PT, width = Ink.W - 2 * WordKit.MARGIN, height = Ink.H - 2 * WordKit.MARGIN;
+        android.text.TextPaint tp = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        tp.setTextSize(base);
+        android.text.StaticLayout layout = android.text.StaticLayout.Builder.obtain(all, 0, all.length(), tp, (int) width)
+                .setLineSpacing(0, WordKit.LINE_SPACING).build();
+        ArrayList<CharSequence> chunks = new ArrayList<>();
+        int start = 0, firstLine = 0;
+        float top = 0;
+        for (int line = 0; line < layout.getLineCount(); line++) {
+            if (layout.getLineBottom(line) - top > height && line > firstLine) {
+                int cut = layout.getLineStart(line);
+                chunks.add(all.subSequence(start, cut));
+                start = cut;
+                firstLine = line;
+                top = layout.getLineTop(line);
+            }
+        }
+        if (start < all.length() || chunks.isEmpty()) chunks.add(all.subSequence(start, all.length()));
+        // La primera va en la página que se ve si está vacía; las demás, detrás.
+        Ink.Page here = ink.pageAtIndex(index);
+        boolean reuse = here != null && here.strokes.isEmpty() && here.items.isEmpty();
+        int at = reuse ? index : index + 1, first = at;
+        for (CharSequence chunk : chunks) {
+            Ink.Page p;
+            if (reuse && at == index) {
+                p = here;
+                p.background = Ink.PLAIN;
+                p.items.add(wordBox(chunk, base, width));
+                p.version++;
+                store.savePage(p);
+            } else {
+                p = store.insertPage(notebook, at, false);
+                p.background = Ink.PLAIN;
+                p.items.add(wordBox(chunk, base, width));
+                store.savePage(p);
+            }
+            sync.sendPage(p);
+            at++;
+        }
+        sync.sendNotebook(notebook);
+        loadPages(first);
+        ink.scrollToPage(first, true);
+        enterWordMode();
+        Ui.toast(this, chunks.size() == 1 ? "Word abierto: toca el texto para editarlo" : "Word abierto en " + chunks.size() + " páginas: toca el texto para editarlo"
+                + (images > 0 ? " (" + images + " imagen" + (images == 1 ? "" : "es") + " no se trajo)" : ""));
+    }
+
+    private static Ink.Item wordBox(CharSequence chunk, float base, float width) {
+        Ink.Item it = new Ink.Item(Ink.newId(), "text");
+        it.x = WordKit.MARGIN;
+        it.y = WordKit.MARGIN;
+        it.w = width;
+        it.size = base;
+        it.color = 0xFF000000;
+        android.text.Spanned sp = chunk instanceof android.text.Spanned ? (android.text.Spanned) chunk : new android.text.SpannableString(chunk);
+        it.text = chunk.toString();
+        it.rich = WordKit.spans(sp).toString();
+        return it;
+    }
+
+    /** Todo el texto del cuaderno, en orden de páginas y de arriba abajo, como un Word. */
+    private void saveWordTo(Uri uri) {
+        saveRichEdit(true);
+        float base = WordKit.BASE_PT * WordKit.PT;
+        android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
+        for (int i = 0; i < ink.pageCount(); i++) {
+            Ink.Page p = ink.pageAtIndex(i);
+            // Las etiquetas de los componentes (R1, 10 kΩ…) son del dibujo, no del texto.
+            java.util.HashSet<String> labels = new java.util.HashSet<>();
+            for (Ink.Stroke st : p.strokes) if (st.shape != null && st.shape.label != null) labels.add(st.shape.label);
+            ArrayList<Ink.Item> texts = new ArrayList<>();
+            for (Ink.Item it : p.items) {
+                if (!it.isImage() && !it.isTable() && it.text != null && !it.text.trim().isEmpty() && !labels.contains(it.id)) texts.add(it);
+            }
+            texts.sort((a, b) -> Float.compare(a.y, b.y));
+            for (Ink.Item it : texts) {
+                android.text.SpannableStringBuilder one = it.rich != null ? WordKit.build(it.text, it.rich) : new android.text.SpannableStringBuilder(it.text);
+                for (WordKit.Justify j : one.getSpans(0, one.length(), WordKit.Justify.class)) one.removeSpan(j);
+                float k = it.size / base;
+                if (Math.abs(k - 1) > 0.03f) one.setSpan(new android.text.style.RelativeSizeSpan(k), 0, one.length(), android.text.Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                if (it.rich == null && (it.color & 0xFFFFFF) != 0) one.setSpan(new android.text.style.ForegroundColorSpan(it.color), 0, one.length(), android.text.Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                // Cerrados: si no, el rojo o el tamaño de un cuadro se estirarían al siguiente.
+                for (Object sp : one.getSpans(0, one.length(), Object.class)) {
+                    int flags = one.getSpanFlags(sp);
+                    if ((flags & android.text.Spanned.SPAN_POINT_MARK_MASK) == android.text.Spanned.SPAN_PARAGRAPH) continue;
+                    int st = one.getSpanStart(sp), en = one.getSpanEnd(sp);
+                    one.removeSpan(sp);
+                    if (en > st) one.setSpan(sp, st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                if (out.length() > 0) out.append('\n');
+                out.append(one);
+            }
+        }
+        if (out.length() == 0) {
+            Ui.toast(this, "No hay texto escrito en el cuaderno");
+            return;
+        }
+        // El Word cuenta los tamaños sobre 12 pt; aquí la letra normal es de 11, como en Word.
+        // Sin anidar tamaños (el Word se queda con uno solo): cada tamaño se pasa a 12 pt y el resto va a 11.
+        float to12 = WordKit.BASE_PT / 12f;
+        android.text.style.RelativeSizeSpan[] sizes = out.getSpans(0, out.length(), android.text.style.RelativeSizeSpan.class);
+        boolean[] sized = new boolean[out.length()];
+        for (android.text.style.RelativeSizeSpan sp : sizes) {
+            int st = out.getSpanStart(sp), en = out.getSpanEnd(sp);
+            out.removeSpan(sp);
+            out.setSpan(new android.text.style.RelativeSizeSpan(sp.getSizeChange() * to12), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            for (int i = st; i < en; i++) sized[i] = true;
+        }
+        for (int i = 0; i < sized.length; ) {
+            if (sized[i]) { i++; continue; }
+            int j = i;
+            while (j < sized.length && !sized[j]) j++;
+            out.setSpan(new android.text.style.RelativeSizeSpan(to12), i, j, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            i = j;
+        }
+        String html = android.text.Html.toHtml(out, android.text.Html.TO_HTML_PARAGRAPH_LINES_INDIVIDUAL).replace("\u200B", "");
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                byte[] docx = Native.available() ? Native.htmlToDocx(html) : null;
+                if (docx != null) {
+                    try (java.io.OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                        o.write(docx);
+                        ok = true;
+                    }
+                }
+            } catch (java.io.IOException | RuntimeException | UnsatisfiedLinkError e) {
+                android.util.Log.w("SyncTablet", "guardar Word", e);
+            }
+            boolean done = ok;
+            main.post(() -> Ui.toast(this, done ? "Guardado como Word" : "No se pudo crear el Word"));
+        }, "word").start();
     }
 
     // ---- SyncClient.Listener ----

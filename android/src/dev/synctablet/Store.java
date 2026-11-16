@@ -182,6 +182,24 @@ final class Store {
     /** Una página entera más nueva que la de aquí; se cambia en el mismo objeto (la hoja abierta la ve). */
     synchronized boolean receivePage(Ink.Page remote) {
         Ink.Page local = page(remote.id);
+        if (local != null && local.placeholder) {
+            // Lo que se escribió en el hueco mientras tanto (aquí o llegado por trazos) se queda.
+            for (Ink.Stroke s : local.strokes) {
+                boolean there = false;
+                for (Ink.Stroke o : remote.strokes) if (o.id.equals(s.id)) { there = true; break; }
+                if (!there) remote.strokes.add(s);
+            }
+            for (Ink.Item it : local.items) {
+                boolean there = false;
+                for (Ink.Item o : remote.items) if (o.id.equals(it.id)) { there = true; break; }
+                if (!there) remote.items.add(it);
+            }
+            local.copyFrom(remote);
+            local.placeholder = false;
+            local.version = Math.max(local.version, remote.version);
+            savePage(local);
+            return true;
+        }
         if (local != null && local.version >= remote.version) return false;
         if (local != null) {
             local.copyFrom(remote);
@@ -375,7 +393,23 @@ final class Store {
         writer.execute(() -> write(new File(dir, "notebooks.json"), json));
     }
 
+    /**
+     * La página, o un hueco en blanco si todavía no llegó del otro aparato. El hueco
+     * queda en la caché: la hoja que se ve y lo que llegue después son el mismo
+     * objeto (antes eran dos y lo del otro aparato no se veía).
+     */
+    synchronized Ink.Page pageOrPlaceholder(String id, String notebook) {
+        Ink.Page p = page(id);
+        if (p != null) return p;
+        p = new Ink.Page(id, notebook);
+        p.placeholder = true;
+        pages.put(id, p);
+        return p;
+    }
+
     synchronized void savePage(Ink.Page p) {
+        // Un hueco sin tocar no se guarda: así se sigue pidiendo al PC.
+        if (p.placeholder && p.version == 0 && p.strokes.isEmpty() && p.items.isEmpty()) return;
         final String json = p.toJson();
         final File f = new File(pagesDir, p.id + ".json");
         versions.put(p.id, p.version);

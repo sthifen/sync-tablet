@@ -122,7 +122,8 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         String last = saved != null ? saved.getString("note") : prefs.getString("last", null);
         if (last != null && notes.note(last) != null) openNote(last); else showHome();
         reopenDock();
-        checkUpdate(false);
+        // Al abrir la app se busca siempre (al girar la pantalla no).
+        if (saved == null) checkUpdate(false);
         if (saved == null) pairLink(getIntent().getData());
     }
 
@@ -1550,12 +1551,10 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
 
     // ---- Actualizar ----
 
-    private static final long DAY_MS = 24 * 60 * 60 * 1000L;
 
-    /** Sola, una vez al día; `asked` es cuando el usuario lo pide. */
+    /** Sola, cada vez que se abre la app; `asked` es cuando el usuario lo pide. */
     private void checkUpdate(boolean asked) {
         long now = System.currentTimeMillis();
-        if (!asked && now - prefs.getLong("updateChecked", 0) < DAY_MS) return;
         if (asked) Ui.toast(this, "Buscando…");
         new Thread(() -> {
             try {
@@ -1566,8 +1565,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
                 main.post(() -> {
                     if (isFinishing()) return;
                     if (better) {
-                        // Sin interrumpir: si está escribiendo, ya saldrá otro día o en el menú.
-                        if (asked || (noteId == null && !dock.isOpen())) offerUpdate(r, mine);
+                        if (asked) offerUpdate(r, mine); else offerWhenFree(r, mine, 0);
                     } else if (asked) {
                         LinearLayout box = lookBox();
                         box.addView(dock.message("Tienes la última versión: " + mine));
@@ -1586,6 +1584,16 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(t.dp(20), 0, t.dp(20), t.dp(8));
         return box;
+    }
+
+    /** Si hay otra ventana abierta (el emparejado, un tutorial…), espera a que se cierre. */
+    private void offerWhenFree(Updater.Release r, String mine, int tries) {
+        if (isFinishing() || isDestroyed()) return;
+        if (dock.isOpen() && tries < 120) {
+            main.postDelayed(() -> offerWhenFree(r, mine, tries + 1), 1000);
+            return;
+        }
+        if (!dock.isOpen()) offerUpdate(r, mine);
     }
 
     private void offerUpdate(Updater.Release r, String mine) {

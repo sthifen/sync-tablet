@@ -136,6 +136,31 @@ final class PageRenderer {
         }
         for (Ink.Item it : p.items) if (!hidden.contains(it.id)) drawItem(c, it);
         for (Ink.Stroke s : p.strokes) if (!hidden.contains(s.id)) drawStroke(c, s, revealed != null && revealed.contains(s.id));
+        drawJunctions(c, p);
+    }
+
+    /** En un esquema, un punto relleno donde se juntan tres o más cables o puntas (como en los libros). */
+    private void drawJunctions(Canvas c, Ink.Page p) {
+        java.util.ArrayList<Circuit.Part> parts = null;
+        int color = 0xFF111827;
+        boolean component = false;
+        for (Ink.Stroke s : p.strokes) {
+            if (s.shape == null) continue;
+            boolean comp = s.shape.isComponent();
+            if (!comp && !Circuit.isWire(s.shape)) continue;
+            if (parts == null) parts = new java.util.ArrayList<>();
+            parts.add(new Circuit.Part(s.id, s.shape, "", ""));
+            if (comp && !component) {
+                component = true;
+                color = s.color;
+            }
+        }
+        if (!component) return;
+        float[] j = Circuit.junctions(parts);
+        if (j.length == 0) return;
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dot.setColor(shown(color));
+        for (int i = 0; i + 1 < j.length; i += 2) c.drawCircle(j[i], j[i + 1], 5.5f, dot);
     }
 
     /** Plantillas: las mismas medidas que el PC (svg.rs). */
@@ -563,9 +588,7 @@ final class PageRenderer {
         }
         text.setColor(shown(it.color));
         text.setTextSize(it.size);
-        String s = it.text == null ? "" : it.text;
-        StaticLayout layout = StaticLayout.Builder.obtain(s, 0, s.length(), text, Math.max(1, (int) it.w))
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.15f).build();
+        StaticLayout layout = textLayout(it);
         c.save();
         c.translate(it.x, it.y);
         layout.draw(c);
@@ -575,9 +598,30 @@ final class PageRenderer {
     /** Alto que ocupa un cuadro de texto (para seleccionarlo). */
     float textHeight(Ink.Item it) {
         text.setTextSize(it.size);
-        String s = it.text == null ? "" : it.text;
-        return StaticLayout.Builder.obtain(s, 0, s.length(), text, Math.max(1, (int) it.w))
-                .setLineSpacing(0, 1.15f).build().getHeight();
+        return textLayout(it).getHeight();
+    }
+
+    /** El texto del cuadro; con formato (modo Word) lleva sus estilos y se ve como en el editor. */
+    private StaticLayout textLayout(Ink.Item it) {
+        CharSequence s = it.text == null ? "" : it.text;
+        boolean justify = false;
+        if (it.rich != null) {
+            android.text.SpannableStringBuilder b = WordKit.build(it.text, it.rich);
+            justify = WordKit.justified(b);
+            if (dark) {
+                // Hoja oscura: el negro del Word se ve claro (lo guardado no cambia).
+                for (android.text.style.ForegroundColorSpan f : b.getSpans(0, b.length(), android.text.style.ForegroundColorSpan.class)) {
+                    int st = b.getSpanStart(f), en = b.getSpanEnd(f);
+                    b.removeSpan(f);
+                    b.setSpan(new android.text.style.ForegroundColorSpan(shown(f.getForegroundColor())), st, en, android.text.Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                }
+            }
+            s = b;
+        }
+        StaticLayout.Builder lb = StaticLayout.Builder.obtain(s, 0, s.length(), text, Math.max(1, (int) it.w))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, it.rich != null ? WordKit.LINE_SPACING : 1.15f);
+        if (justify && android.os.Build.VERSION.SDK_INT >= 26) lb.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
+        return lb.build();
     }
 
     void drawStroke(Canvas c, Ink.Stroke s, boolean revealed) {
@@ -599,11 +643,12 @@ final class PageRenderer {
             return;
         }
         if (Ink.patterned(s.tool) && s.n > 1) {
-            // Punteado: puntos redondos separados; rayado: rayas cortas.
+            // Punteado: puntos redondos separados; rayado: rayas cortas; raya-punto: — · — ·.
             boolean dots = Ink.DOTTED.equals(s.tool);
             float w = s.width;
             ink.setStrokeWidth(dots ? w * 1.3f : w);
-            ink.setPathEffect(new android.graphics.DashPathEffect(dots ? new float[] {0.01f, w * 2.6f} : new float[] {w * 3.5f, w * 2.8f}, 0));
+            ink.setPathEffect(new android.graphics.DashPathEffect(dots ? new float[] {0.01f, w * 2.6f}
+                    : Ink.DASH_DOT.equals(s.tool) ? new float[] {w * 4f, w * 2.4f, 0.01f, w * 2.4f} : new float[] {w * 3.5f, w * 2.8f}, 0));
             path.reset();
             boolean up = true;
             for (int i = 0; i < s.n; i++) {

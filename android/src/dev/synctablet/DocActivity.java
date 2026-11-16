@@ -152,6 +152,11 @@ public final class DocActivity extends Activity {
             else if (span instanceof BackgroundColorSpan) o.put("k", "bg").put("v", ((BackgroundColorSpan) span).getBackgroundColor());
             else if (span instanceof AlignmentSpan) o.put("k", "align").put("v", ((AlignmentSpan) span).getAlignment().name());
             else if (span instanceof BulletSpan) o.put("k", "bullet");
+            else if (span instanceof WordKit.FontSpan) o.put("k", "font").put("v", ((WordKit.FontSpan) span).getFamily());
+            else if (span instanceof android.text.style.SuperscriptSpan) o.put("k", "sup");
+            else if (span instanceof android.text.style.SubscriptSpan) o.put("k", "sub");
+            else if (span instanceof WordKit.Indent) o.put("k", "indent").put("v", ((WordKit.Indent) span).level);
+            else if (span instanceof WordKit.Justify) o.put("k", "justify");
             else if (span instanceof TableSpan) o.put("k", "table").put("v", ((TableSpan) span).rows.toString());
             else if (span instanceof android.text.style.ImageSpan && String.valueOf(((android.text.style.ImageSpan) span).getSource()).startsWith("asset:"))
                 o.put("k", "img").put("v", ((android.text.style.ImageSpan) span).getSource().substring(6));
@@ -176,7 +181,7 @@ public final class DocActivity extends Activity {
                     return null;
                 }
             case "bullet": return new BulletSpan(18, 0xFF374151);
-            default: return null;
+            default: return WordKit.make(o);
         }
     }
 
@@ -283,6 +288,20 @@ public final class DocActivity extends Activity {
         TableSpan(JSONArray rows, int width) {
             this.rows = rows;
             this.width = width;
+        }
+
+        /** La tabla como texto: celdas separadas por tabuladores, una fila por renglón. */
+        String plainText() {
+            StringBuilder b = new StringBuilder();
+            for (int r = 0; r < rows.length(); r++) {
+                JSONArray row = rows.optJSONArray(r);
+                if (r > 0) b.append('\n');
+                for (int c = 0; row != null && c < row.length(); c++) {
+                    if (c > 0) b.append('\t');
+                    b.append(row.optString(c));
+                }
+            }
+            return b.toString();
         }
 
         int cols() {
@@ -464,6 +483,12 @@ public final class DocActivity extends Activity {
     private NoteTheme t;
     private String id, title, folder = "";
     private EditText body;
+    private WordKit.Home home;
+    private final WordKit.Target docTarget = new WordKit.Target() {
+        @Override public EditText edit() { return body; }
+        @Override public float basePt() { return WordKit.BASE_PT; }
+        @Override public void changed() { DocActivity.this.changed(); }
+    };
     private TextView titleView, state, wordStatus;
     private OptionDock dock;
     private boolean loading;
@@ -507,11 +532,16 @@ public final class DocActivity extends Activity {
             Object span = "img".equals(s.optString("k")) ? imageSpan(this, s.optString("v"), pageWidth())
                     : "table".equals(s.optString("k")) ? new TableSpan(new JSONArray(s.optString("v", "[]")), pageWidth()) : make(s);
             int st = s.optInt("s"), en = Math.min(b.length(), s.optInt("e"));
-            if (span != null && st < en) b.setSpan(span, st, en, span instanceof AlignmentSpan || span instanceof BulletSpan
+            if (span instanceof WordKit.Justify) {
+                b.setSpan(span, 0, b.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+                continue;
+            }
+            if (span != null && st < en) b.setSpan(span, st, en, span instanceof AlignmentSpan || span instanceof BulletSpan || span instanceof WordKit.Indent
                     ? Spanned.SPAN_PARAGRAPH : span instanceof android.text.style.ImageSpan || span instanceof TableSpan ? Spanned.SPAN_EXCLUSIVE_EXCLUSIVE : Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
         }
         loading = true;
         int cursor = body.getSelectionStart();
+        if (Build.VERSION.SDK_INT >= 26) body.setJustificationMode(WordKit.justified(b) ? Layout.JUSTIFICATION_MODE_INTER_WORD : Layout.JUSTIFICATION_MODE_NONE);
         body.setText(b);
         body.setSelection(Math.max(0, Math.min(b.length(), cursor)));
         loading = false;
@@ -782,6 +812,8 @@ public final class DocActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(t.paper);
         frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        // Antes que la cinta: sus listas (fuentes, tamaños, colores) salen en él.
+        dock = new OptionDock(this, frame, null, t.dark ? 0xF7262626 : 0xF7FFFFFF, t.dark);
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -813,33 +845,14 @@ public final class DocActivity extends Activity {
         Ribbon rb = new Ribbon(this, t, Ribbon.WORD);
         rb.fileTab(this::exportMenu);
         rb.tab("Inicio");
-        Ribbon.Group f = rb.group("Fuente");
-        f.letter("B", "Negrita", () -> fmt(() -> toggleStyle(Typeface.BOLD))).setTypeface(Typeface.DEFAULT_BOLD);
-        f.letter("I", "Cursiva", () -> fmt(() -> toggleStyle(Typeface.ITALIC))).setTypeface(Typeface.defaultFromStyle(Typeface.ITALIC));
-        TextView u = f.letter("U", "Subrayado", () -> fmt(() -> toggle(UnderlineSpan.class, UnderlineSpan::new)));
-        u.setPaintFlags(u.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-        TextView st = f.letter("ab", "Tachado", () -> fmt(() -> toggle(StrikethroughSpan.class, StrikethroughSpan::new)));
-        st.setPaintFlags(st.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
-        f.letter("A+", "Agrandar fuente", () -> fmt(() -> size(1.18f)));
-        f.letter("A−", "Reducir fuente", () -> fmt(() -> size(0.85f)));
-        f.button(IconView.HIGHLIGHTER, "Resaltar", () -> colorMenu(true)).button(IconView.TEXT, "Color", () -> colorMenu(false))
-                .button(IconView.ERASER, "Borrar\nformato", () -> fmt(this::clear));
-        rb.group("Párrafo")
-                .button(IconView.DOTS, "Viñetas", () -> fmt(this::bullets))
-                .button(IconView.PAGES, "Numeración", () -> fmt(this::numbers))
-                .button(IconView.TEXT, "Izquierda", () -> fmt(() -> align(Layout.Alignment.ALIGN_NORMAL)))
-                .button(IconView.TEXT, "Centrar", () -> fmt(() -> align(Layout.Alignment.ALIGN_CENTER)))
-                .button(IconView.TEXT, "Derecha", () -> fmt(() -> align(Layout.Alignment.ALIGN_OPPOSITE)));
-        Ribbon.Group styles = rb.group("Estilos");
-        styles.word("Normal", () -> fmt(() -> heading(1f)));
-        styles.word("Título 1", () -> fmt(() -> heading(1.8f))).setTypeface(Typeface.DEFAULT_BOLD);
-        styles.word("Título 2", () -> fmt(() -> heading(1.35f))).setTypeface(Typeface.DEFAULT_BOLD);
+        // Como la de Word de escritorio: fuente y tamaño a la izquierda, N K S debajo, Párrafo y Estilos.
+        home = WordKit.home(rb, this, t, dock, docTarget);
         rb.tab("Insertar");
         rb.group("Tablas").button(IconView.TABLE, "Tabla", this::tableMenu);
         rb.group("Ilustraciones").button(IconView.IMAGE, "Imágenes", () -> startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), PICK_IMAGE));
         rb.tab("Diseño");
-        rb.group("Formato del documento").button(IconView.TEXT, "Título 1", () -> fmt(() -> heading(1.8f)))
-                .button(IconView.TEXT, "Título 2", () -> fmt(() -> heading(1.35f)));
+        rb.group("Formato del documento").button(IconView.TEXT, "Título 1", () -> WordKit.heading(docTarget, 16f / WordKit.BASE_PT, WordKit.HEADING_BLUE))
+                .button(IconView.TEXT, "Título 2", () -> WordKit.heading(docTarget, 13f / WordKit.BASE_PT, WordKit.HEADING_BLUE));
         rb.tab("Revisar");
         rb.group("Revisión").button(IconView.SEARCH, "Contar\npalabras", () -> Ui.toast(this, wordStatus.getText().toString()));
         rb.tab("Vista");
@@ -854,7 +867,11 @@ public final class DocActivity extends Activity {
         FrameLayout desk = new FrameLayout(this);
         desk.setPadding(t.dp(16), t.dp(24), t.dp(16), t.dp(80));
         sv.addView(desk);
-        body = new EditText(this);
+        WordKit.Edit edit = new WordKit.Edit(this);
+        edit.onSelection = () -> {
+            if (home != null) home.refresh();
+        };
+        body = edit;
         body.setBackgroundColor(0xFFFFFFFF);
         body.setTextColor(0xFF1F2937);
         body.setHintTextColor(0xFF9CA3AF);
@@ -913,13 +930,7 @@ public final class DocActivity extends Activity {
             }
             return in;
         });
-        dock = new OptionDock(this, frame, null, t.dark ? 0xF7262626 : 0xF7FFFFFF, t.dark);
         setContentView(frame);
-    }
-
-    private void fmt(Runnable r) {
-        r.run();
-        body.requestFocus();
     }
 
     private TextView chip(LinearLayout parent, String text, Runnable run) {
@@ -960,151 +971,6 @@ public final class DocActivity extends Activity {
         state.setText("Sin guardar");
         main.removeCallbacks(autosave);
         main.postDelayed(autosave, 800);
-    }
-
-    private void toggleStyle(int style) {
-        Editable e = body.getText();
-        int[] s = sel();
-        if (s[0] == s[1]) {
-            Ui.toast(this, "Elige primero el texto");
-            return;
-        }
-        boolean had = false;
-        for (StyleSpan sp : e.getSpans(s[0], s[1], StyleSpan.class)) {
-            if (sp.getStyle() != style) continue;
-            had = true;
-            int st = e.getSpanStart(sp), en = e.getSpanEnd(sp);
-            e.removeSpan(sp);
-            if (st < s[0]) e.setSpan(new StyleSpan(style), st, s[0], Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-            if (en > s[1]) e.setSpan(new StyleSpan(style), s[1], en, Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-        }
-        if (!had) e.setSpan(new StyleSpan(style), s[0], s[1], Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-        changed();
-    }
-
-    private <T> void toggle(Class<T> kind, java.util.function.Supplier<Object> make) {
-        Editable e = body.getText();
-        int[] s = sel();
-        if (s[0] == s[1]) {
-            Ui.toast(this, "Elige primero el texto");
-            return;
-        }
-        T[] have = e.getSpans(s[0], s[1], kind);
-        if (have.length > 0) {
-            for (T sp : have) e.removeSpan(sp);
-        } else {
-            e.setSpan(make.get(), s[0], s[1], Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-        }
-        changed();
-    }
-
-    /** Título, subtítulo o normal: tamaño y negrita para todo el párrafo. */
-    private void heading(float k) {
-        Editable e = body.getText();
-        int[] p = paragraphs();
-        if (p[0] == p[1]) return;
-        for (RelativeSizeSpan sp : e.getSpans(p[0], p[1], RelativeSizeSpan.class)) e.removeSpan(sp);
-        for (StyleSpan sp : e.getSpans(p[0], p[1], StyleSpan.class)) if (sp.getStyle() == Typeface.BOLD) e.removeSpan(sp);
-        if (k != 1f) {
-            e.setSpan(new RelativeSizeSpan(k), p[0], p[1], Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-            e.setSpan(new StyleSpan(Typeface.BOLD), p[0], p[1], Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-        }
-        changed();
-    }
-
-    private void size(float factor) {
-        Editable e = body.getText();
-        int[] s = sel();
-        if (s[0] == s[1]) {
-            Ui.toast(this, "Elige primero el texto");
-            return;
-        }
-        float now = 1f;
-        for (RelativeSizeSpan sp : e.getSpans(s[0], s[1], RelativeSizeSpan.class)) {
-            now = sp.getSizeChange();
-            e.removeSpan(sp);
-        }
-        float next = Math.max(0.5f, Math.min(4f, now * factor));
-        if (Math.abs(next - 1f) > 0.02f) e.setSpan(new RelativeSizeSpan(next), s[0], s[1], Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-        changed();
-    }
-
-    private void align(Layout.Alignment a) {
-        Editable e = body.getText();
-        int[] p = paragraphs();
-        for (AlignmentSpan sp : e.getSpans(p[0], p[1], AlignmentSpan.class)) e.removeSpan(sp);
-        if (a != Layout.Alignment.ALIGN_NORMAL && p[0] < p[1]) e.setSpan(new AlignmentSpan.Standard(a), p[0], p[1], Spanned.SPAN_PARAGRAPH);
-        changed();
-    }
-
-    private void bullets() {
-        Editable e = body.getText();
-        int[] p = paragraphs();
-        BulletSpan[] have = e.getSpans(p[0], p[1], BulletSpan.class);
-        if (have.length > 0) {
-            for (BulletSpan b : have) e.removeSpan(b);
-        } else {
-            // Una viñeta por párrafo.
-            int start = p[0];
-            while (start <= p[1]) {
-                int end = start;
-                while (end < e.length() && e.charAt(end) != '\n') end++;
-                if (end > start) e.setSpan(new BulletSpan(18, 0xFF374151), start, end, Spanned.SPAN_PARAGRAPH);
-                start = end + 1;
-            }
-        }
-        changed();
-    }
-
-    private void numbers() {
-        Editable e = body.getText();
-        int[] p = paragraphs();
-        int start = p[0], n = 1;
-        while (start <= p[1] && start <= e.length()) {
-            int end = start;
-            while (end < e.length() && e.charAt(end) != '\n') end++;
-            String prefix = n + ". ";
-            e.insert(start, prefix);
-            p[1] += prefix.length();
-            start = end + prefix.length() + 1;
-            n++;
-        }
-        changed();
-    }
-
-    private void clear() {
-        Editable e = body.getText();
-        int[] s = sel();
-        if (s[0] == s[1]) return;
-        for (Object sp : e.getSpans(s[0], s[1], Object.class)) {
-            if (sp instanceof StyleSpan || sp instanceof UnderlineSpan || sp instanceof StrikethroughSpan || sp instanceof RelativeSizeSpan
-                    || sp instanceof ForegroundColorSpan || sp instanceof BackgroundColorSpan) e.removeSpan(sp);
-        }
-        changed();
-    }
-
-    private void colorMenu(boolean highlight) {
-        int[] colors = highlight ? new int[] {0xFFFEF08A, 0xFFBBF7D0, 0xFFBFDBFE, 0xFFFBCFE8, 0xFFFED7AA, 0xFFE9D5FF}
-                : new int[] {0xFF111827, 0xFFDC2626, 0xFF2563EB, 0xFF16A34A, 0xFF7C3AED, 0xFFEA580C, 0xFF0F766E, 0xFF6B7280};
-        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.ERASER), "Quitar", false, () -> {
-            Editable e = body.getText();
-            int[] s = sel();
-            for (Object sp : e.getSpans(s[0], s[1], (Class<?>) (highlight ? BackgroundColorSpan.class : ForegroundColorSpan.class))) e.removeSpan(sp);
-            changed();
-        }));
-        for (int c : colors) tiles.add(new OptionDock.Tile(dock.swatch(c), "", false, () -> {
-            Editable e = body.getText();
-            int[] s = sel();
-            if (s[0] == s[1]) {
-                Ui.toast(this, "Elige primero el texto");
-                return;
-            }
-            for (Object sp : e.getSpans(s[0], s[1], (Class<?>) (highlight ? BackgroundColorSpan.class : ForegroundColorSpan.class))) e.removeSpan(sp);
-            e.setSpan(highlight ? new BackgroundColorSpan(c) : new ForegroundColorSpan(c), s[0], s[1], Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
-            changed();
-        }));
-        dock.tiles(highlight ? "Resaltar" : "Color del texto", tiles);
     }
 
     private void rename() {

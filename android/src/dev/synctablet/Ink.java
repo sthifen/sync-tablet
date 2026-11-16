@@ -21,11 +21,11 @@ final class Ink {
             MUSIC = "music", TODO = "todo", HALF = "half", HALF_GRID = "halfgrid", HALF_H = "halfh", MM = "mm", ISO = "iso",
             ENGINEERING = "engineering", HEX = "hex", WIDE = "wide", WEEK = "week", STORY = "story", HANDWRITING = "handwriting",
             SEMILOG = "semilog", LOGLOG = "loglog", SMITH = "smith", POLAR = "polar";
-    static final String MARKER = "marker", FOUNTAIN = "fountain", DOTTED = "dotted", DASHED = "dashed";
+    static final String MARKER = "marker", FOUNTAIN = "fountain", DOTTED = "dotted", DASHED = "dashed", DASH_DOT = "dashdot";
 
     /** Punteado o rayado: grosor parejo y el trazo entero con su patrón. */
     static boolean patterned(String tool) {
-        return DOTTED.equals(tool) || DASHED.equals(tool);
+        return DOTTED.equals(tool) || DASHED.equals(tool) || DASH_DOT.equals(tool);
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -73,7 +73,7 @@ final class Ink {
             case CALLIGRAPHY:
                 double a = Math.atan2(dy, dx) - Math.PI / 4;
                 return w * (0.25f + 0.95f * (float) Math.abs(Math.sin(a))) * (0.6f + 0.4f * p);
-            case HIGHLIGHTER: case TAPE: case MARKER: case DOTTED: case DASHED: return w;
+            case HIGHLIGHTER: case TAPE: case MARKER: case DOTTED: case DASHED: case DASH_DOT: return w;
             case FOUNTAIN: return w * (0.55f + 0.75f * p * p);
             default: return pressureWidth(w, p);
         }
@@ -90,6 +90,8 @@ final class Ink {
         final String id;
         final String kind;
         String asset, text;
+        /** Texto con formato (modo Word): los estilos en JSON, como los guarda Documentos. Null: texto simple. */
+        String rich;
         float x, y, w, h, size = 28;
         int color = 0xFF111827;
         /** Hoja de cálculo: lo escrito y lo calculado, por filas. */
@@ -114,7 +116,7 @@ final class Ink {
 
         Item copy(String newId) {
             Item c = new Item(newId, kind);
-            c.asset = asset; c.text = text; c.x = x; c.y = y; c.w = w; c.h = h; c.size = size; c.color = color;
+            c.asset = asset; c.text = text; c.rich = rich; c.x = x; c.y = y; c.w = w; c.h = h; c.size = size; c.color = color;
             c.rows = rows; c.cols = cols; c.cells = cells.clone(); c.values = values.clone();
             return c;
         }
@@ -139,6 +141,7 @@ final class Ink {
                 o.put("text", text == null ? "" : text);
                 o.put("size", size);
                 o.put("color", hex(color));
+                if (rich != null) o.put("rich", new JSONArray(rich));
             }
             return o;
         }
@@ -147,6 +150,8 @@ final class Ink {
             Item i = new Item(o.getString("id"), o.optString("kind", "text"));
             i.asset = o.optString("asset", null);
             i.text = o.optString("text", "");
+            JSONArray rich = o.optJSONArray("rich");
+            i.rich = rich == null ? null : rich.toString();
             i.x = (float) o.optDouble("x"); i.y = (float) o.optDouble("y");
             i.w = (float) o.optDouble("w", 300); i.h = (float) o.optDouble("h", 200);
             i.size = (float) o.optDouble("size", 28);
@@ -407,6 +412,12 @@ final class Ink {
         final ArrayList<Item> items = new ArrayList<>();
         final ArrayList<Note> notes = new ArrayList<>();
         final ArrayList<Mark> marks = new ArrayList<>();
+        /**
+         * Hueco puesto mientras llega del otro aparato (llegó el cuaderno antes que
+         * la página): cuando llegue, la de fuera manda aunque tenga la misma versión.
+         * No se guarda en el JSON.
+         */
+        transient boolean placeholder;
 
         /** Toma el contenido de otra (para deshacer volviendo a una copia). */
         void copyFrom(Page o) {

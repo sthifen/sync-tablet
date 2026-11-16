@@ -24,7 +24,7 @@ pub fn segment_width(tool: Tool, width: f32, p: f32, dx: f32, dy: f32) -> f32 {
             let a = dy.atan2(dx) - std::f32::consts::FRAC_PI_4;
             width * (0.25 + 0.95 * a.sin().abs()) * (0.6 + 0.4 * p)
         }
-        Tool::Highlighter | Tool::Tape | Tool::Marker | Tool::Dotted | Tool::Dashed => width,
+        Tool::Highlighter | Tool::Tape | Tool::Marker | Tool::Dotted | Tool::Dashed | Tool::Dashdot => width,
         Tool::Fountain => width * (0.55 + 0.75 * p * p),
     }
 }
@@ -60,8 +60,93 @@ pub fn page_svg(page: &Page, assets: &str) -> String {
     for stroke in &page.strokes {
         stroke_svg(&mut s, stroke);
     }
+    junctions_svg(&mut s, page);
     s.push_str("</svg>");
     s
+}
+
+/// Componentes de dos terminales (las figuras de circuito de la tablet).
+const TWO_TERMINAL: &[&str] = &[
+    "resistor", "capacitor", "inductor", "voltage", "current", "ac", "diode", "switch", "var-resistor", "polar-capacitor", "led",
+    "zener", "battery", "lamp", "fuse", "voltmeter", "ammeter", "motor", "dep-voltage", "dep-current", "push-button", "crystal",
+];
+
+/// En un esquema, un punto donde se juntan tres o más cables o puntas (como dibuja la tablet).
+fn junctions_svg(s: &mut String, page: &Page) {
+    const TOUCH: f32 = 16.0;
+    let mut pts: Vec<(f32, f32)> = Vec::new();
+    let mut segs: Vec<(usize, usize)> = Vec::new();
+    let mut first: Option<&str> = None;
+    for st in &page.strokes {
+        let Some(shape) = &st.shape else { continue };
+        let kind = shape["kind"].as_str().unwrap_or("");
+        let c: Vec<f32> = shape["c"].as_array().map(|a| a.iter().filter_map(|v| v.as_f64()).map(|v| v as f32).collect()).unwrap_or_default();
+        if c.len() != 4 {
+            continue;
+        }
+        let (x0, y0, x1, y1) = (c[0], c[1], c[2], c[3]);
+        match kind {
+            "line" | "elbow" => {
+                let corner = if (x1 - x0).abs() >= (y1 - y0).abs() { (x1, y0) } else { (x0, y1) };
+                let path = if kind == "elbow" { vec![(x0, y0), corner, (x1, y1)] } else { vec![(x0, y0), (x1, y1)] };
+                for w in path.windows(2) {
+                    pts.push(w[0]);
+                    pts.push(w[1]);
+                    segs.push((pts.len() - 2, pts.len() - 1));
+                }
+            }
+            "ground" => {
+                pts.push((x0, y0));
+                first.get_or_insert(&st.color);
+            }
+            k if TWO_TERMINAL.contains(&k) => {
+                pts.push((x0, y0));
+                pts.push((x1, y1));
+                first.get_or_insert(&st.color);
+            }
+            _ => {}
+        }
+    }
+    let Some(col) = first else { return };
+    if segs.is_empty() {
+        return;
+    }
+    let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1) < TOUCH;
+    let mut degree = vec![0usize; pts.len()];
+    for i in 0..pts.len() {
+        for j in i + 1..pts.len() {
+            if near(pts[i], pts[j]) {
+                degree[i] += 1;
+                degree[j] += 1;
+            }
+        }
+        // Sobre el tramo de un cable: una T.
+        for &(a, b) in &segs {
+            if a == i || b == i || near(pts[i], pts[a]) || near(pts[i], pts[b]) {
+                continue;
+            }
+            let (p, q, r) = (pts[i], pts[a], pts[b]);
+            let (dx, dy) = (r.0 - q.0, r.1 - q.1);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 == 0.0 { 0.0 } else { (((p.0 - q.0) * dx + (p.1 - q.1) * dy) / l2).clamp(0.0, 1.0) };
+            if (p.0 - (q.0 + t * dx)).hypot(p.1 - (q.1 + t * dy)) < TOUCH * 0.75 {
+                degree[i] += 2;
+            }
+        }
+    }
+    let col = color(col);
+    let mut done = vec![false; pts.len()];
+    for i in 0..pts.len() {
+        if done[i] || degree[i] + 1 < 3 {
+            continue;
+        }
+        for j in 0..pts.len() {
+            if near(pts[i], pts[j]) {
+                done[j] = true;
+            }
+        }
+        let _ = write!(s, r#"<circle cx="{:.1}" cy="{:.1}" r="5.5" fill="{col}"/>"#, pts[i].0, pts[i].1);
+    }
 }
 
 fn valid_asset(id: &str) -> bool {
@@ -331,9 +416,13 @@ fn stroke_svg(s: &mut String, stroke: &Stroke) {
         return;
     }
     let col = color(&stroke.color);
-    if matches!(stroke.tool, Tool::Dotted | Tool::Dashed) {
+    if matches!(stroke.tool, Tool::Dotted | Tool::Dashed | Tool::Dashdot) {
         let w = stroke.width;
-        let (sw, dash) = if stroke.tool == Tool::Dotted { (w * 1.3, format!("0.01 {:.1}", w * 2.6)) } else { (w, format!("{:.1} {:.1}", w * 3.5, w * 2.8)) };
+        let (sw, dash) = match stroke.tool {
+            Tool::Dotted => (w * 1.3, format!("0.01 {:.1}", w * 2.6)),
+            Tool::Dashdot => (w, format!("{:.1} {:.1} 0.01 {:.1}", w * 4.0, w * 2.4, w * 2.4)),
+            _ => (w, format!("{:.1} {:.1}", w * 3.5, w * 2.8)),
+        };
         let _ = write!(s, r#"<path fill="none" stroke="{col}" stroke-width="{sw:.1}" stroke-dasharray="{dash}" stroke-linecap="round" stroke-linejoin="round" d=""#);
         let mut up = true;
         for i in 0..n {
@@ -464,7 +553,7 @@ mod tests {
         let mut p = page(vec![], Background::Lines);
         p.bg_asset = Some("pdf1".into());
         p.items.push(Item::Image { id: "i".into(), asset: "foto".into(), x: 10.0, y: 20.0, w: 300.0, h: 200.0 });
-        p.items.push(Item::Text { id: "t".into(), text: "Hola <mundo> & cía".into(), x: 50.0, y: 60.0, w: 600.0, size: 28.0, color: "#2563EB".into() });
+        p.items.push(Item::Text { id: "t".into(), text: "Hola <mundo> & cía".into(), x: 50.0, y: 60.0, w: 600.0, size: 28.0, color: "#2563EB".into(), rich: None });
         let svg = page_svg(&p, "../.data/assets/");
         assert!(svg.contains(r#"href="../.data/assets/pdf1.jpg""#));
         assert!(svg.contains(r#"href="../.data/assets/foto.jpg" x="10.0" y="20.0""#));
