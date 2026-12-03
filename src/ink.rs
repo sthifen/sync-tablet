@@ -74,6 +74,12 @@ pub enum Background {
     Smith,
     /// Polar: círculos y radios cada 15°.
     Polar,
+    /// Bode, magnitud: frecuencia en décadas (log) a lo ancho, dB lineales. Va en hoja acostada.
+    Bodemag,
+    /// Bode, fase: frecuencia en décadas, de 180° a −180°. Va en hoja acostada.
+    Bodephase,
+    /// Bode de pie: magnitud arriba y fase abajo, con las mismas décadas.
+    Bode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -135,6 +141,9 @@ pub struct Page {
     pub version: u64,
     #[serde(default)]
     pub background: Background,
+    /// Hoja acostada (horizontal): PAGE_H de ancho y PAGE_W de alto.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub landscape: bool,
     #[serde(default)]
     pub strokes: Vec<Stroke>,
     /// Imágenes y cuadros de texto.
@@ -152,6 +161,13 @@ pub struct Page {
     /// Marcas del lápiz neurona: como las notas, solo las usa la tablet y nunca se exportan.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<serde_json::Value>,
+}
+
+impl Page {
+    /// Ancho y alto de la hoja (de pie o acostada).
+    pub fn size(&self) -> (f32, f32) {
+        if self.landscape { (PAGE_H, PAGE_W) } else { (PAGE_W, PAGE_H) }
+    }
 }
 
 /// Un elemento de la hoja que no es un trazo.
@@ -322,7 +338,7 @@ mod tests {
     }
 
     fn page() -> Page {
-        Page { id: "p".into(), notebook: "n".into(), version: 0, background: Background::Plain, strokes: vec![], items: vec![], bg_asset: None, bg_text: None, notes: vec![], marks: vec![] }
+        Page { id: "p".into(), notebook: "n".into(), version: 0, background: Background::Plain, landscape: false, strokes: vec![], items: vec![], bg_asset: None, bg_text: None, notes: vec![], marks: vec![] }
     }
 
     #[test]

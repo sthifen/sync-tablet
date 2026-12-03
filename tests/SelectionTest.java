@@ -8,6 +8,12 @@ public class SelectionTest {
     public static void main(String[] x) {
         float[] box = {100, 100, 300, 200}; // 200 × 100
         float[] r;
+        // Soltar algo fuera de la hoja: siempre vuelve a quedar dentro (si no, la hoja lo recorta y «desaparece»).
+        r = SelectionMath.fitInside(100, 1500, 400, 1560, 1000, 1414); expect("debajo de la hoja → sube", r[0] == 0 && r[1] == 1414 - 1560, s(r));
+        r = SelectionMath.fitInside(-50, 10, 150, 60, 1000, 1414); expect("por la izquierda → entra", r[0] == 50 && r[1] == 0, s(r));
+        r = SelectionMath.fitInside(900, -30, 1100, 20, 1000, 1414); expect("esquina de arriba a la derecha", r[0] == -100 && r[1] == 30, s(r));
+        r = SelectionMath.fitInside(10, 10, 300, 300, 1000, 1414); expect("ya dentro → no se mueve", r[0] == 0 && r[1] == 0, s(r));
+        r = SelectionMath.fitInside(-20, 5, 1200, 50, 1000, 1414); expect("más ancho que la hoja → a la izquierda", r[0] == 20, s(r));
         r = SelectionMath.resize(SelectionMath.RIGHT, box, 50, 30); expect("derecha sólo ensancha", same(r, 100,100,350,200), s(r));
         r = SelectionMath.resize(SelectionMath.LEFT, box, -40, 9); expect("izquierda ancla la derecha", same(r, 60,100,300,200), s(r));
         r = SelectionMath.resize(SelectionMath.BOTTOM, box, 7, 50); expect("abajo sólo alarga", same(r, 100,100,300,250), s(r));

@@ -9,7 +9,7 @@
 
 use std::fmt::Write;
 
-use crate::ink::{Background, Item, PAGE_H, PAGE_W, Page, Stroke, Tool};
+use crate::ink::{Background, Item, Page, Stroke, Tool};
 
 /// Grosor de un tramo según la herramienta, la presión `p` y la dirección
 /// `(dx, dy)` del tramo (sólo la caligrafía la usa).
@@ -41,18 +41,19 @@ pub fn segment_opacity(tool: Tool, p: f32) -> f32 {
 /// en disco, o la URL del servidor para el visor).
 pub fn page_svg(page: &Page, assets: &str) -> String {
     let mut s = String::new();
+    let (w, h) = page.size();
     let _ = write!(
         s,
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {PAGE_W} {PAGE_H}" width="{PAGE_W}" height="{PAGE_H}"><rect width="{PAGE_W}" height="{PAGE_H}" fill="#FFFFFF"/>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="{w}" height="{h}" fill="#FFFFFF"/>"##
     );
     match &page.bg_asset {
         Some(a) if valid_asset(a) => {
             let _ = write!(
                 s,
-                r#"<image href="{assets}{a}.jpg" x="0" y="0" width="{PAGE_W}" height="{PAGE_H}" preserveAspectRatio="xMidYMid meet"/>"#
+                r#"<image href="{assets}{a}.jpg" x="0" y="0" width="{w}" height="{h}" preserveAspectRatio="xMidYMid meet"/>"#
             );
         }
-        _ => background(&mut s, page.background),
+        _ => background(&mut s, page.background, w, h),
     }
     for item in &page.items {
         item_svg(&mut s, item, assets);
@@ -69,6 +70,7 @@ pub fn page_svg(page: &Page, assets: &str) -> String {
 const TWO_TERMINAL: &[&str] = &[
     "resistor", "capacitor", "inductor", "voltage", "current", "ac", "diode", "switch", "var-resistor", "polar-capacitor", "led",
     "zener", "battery", "lamp", "fuse", "voltmeter", "ammeter", "motor", "dep-voltage", "dep-current", "push-button", "crystal",
+    "impedance",
 ];
 
 /// En un esquema, un punto donde se juntan tres o más cables o puntas (como dibuja la tablet).
@@ -162,7 +164,7 @@ fn line(s: &mut String, x1: f32, y1: f32, x2: f32, y2: f32) {
 }
 
 /// Plantillas de hoja (mismas medidas que en la tablet).
-fn background(s: &mut String, bg: Background) {
+fn background(s: &mut String, bg: Background, w: f32, h: f32) {
     if bg == Background::Plain {
         return;
     }
@@ -171,14 +173,14 @@ fn background(s: &mut String, bg: Background) {
         Background::Plain => {}
         Background::Lines | Background::Grid | Background::Cornell => {
             let mut y = 80.0;
-            while y < PAGE_H {
-                line(s, 0.0, y, PAGE_W, y);
+            while y < h {
+                line(s, 0.0, y, w, y);
                 y += 40.0;
             }
             if bg == Background::Grid {
                 let mut x = 40.0;
-                while x < PAGE_W {
-                    line(s, x, 0.0, x, PAGE_H);
+                while x < w {
+                    line(s, x, 0.0, x, h);
                     x += 40.0;
                 }
             }
@@ -187,12 +189,12 @@ fn background(s: &mut String, bg: Background) {
         Background::Half | Background::HalfH | Background::Wide | Background::Week | Background::Story | Background::Handwriting => {
             let step = if bg == Background::Wide { 56.0 } else { 40.0 };
             let mut y = if bg == Background::Wide { 100.0 } else { 80.0 };
-            while y < PAGE_H {
+            while y < h {
                 if bg == Background::Half {
-                    line(s, 30.0, y, PAGE_W / 2.0 - 20.0, y);
-                    line(s, PAGE_W / 2.0 + 20.0, y, PAGE_W - 30.0, y);
-                } else if bg != Background::HalfH || (y - PAGE_H / 2.0).abs() > 30.0 {
-                    line(s, 0.0, y, PAGE_W, y);
+                    line(s, 30.0, y, w / 2.0 - 20.0, y);
+                    line(s, w / 2.0 + 20.0, y, w - 30.0, y);
+                } else if bg != Background::HalfH || (y - h / 2.0).abs() > 30.0 {
+                    line(s, 0.0, y, w, y);
                 }
                 y += step;
             }
@@ -204,33 +206,39 @@ fn background(s: &mut String, bg: Background) {
                 _ => 40.0,
             };
             let mut y = step;
-            while y < PAGE_H {
-                line(s, 0.0, y, PAGE_W, y);
+            while y < h {
+                line(s, 0.0, y, w, y);
                 y += step;
             }
             let mut x = step;
-            while x < PAGE_W {
-                line(s, x, 0.0, x, PAGE_H);
+            while x < w {
+                line(s, x, 0.0, x, h);
                 x += step;
             }
         }
         Background::Music => {
             let mut top = 120.0;
-            while top + 48.0 < PAGE_H - 40.0 {
+            while top + 48.0 < h - 40.0 {
                 for k in 0..5 {
                     let y = top + 12.0 * k as f32;
-                    line(s, 60.0, y, PAGE_W - 60.0, y);
+                    line(s, 60.0, y, w - 60.0, y);
                 }
                 top += 110.0;
             }
         }
-        Background::Semilog | Background::Loglog => log_paper(s, bg == Background::Loglog),
-        Background::Smith => smith(s),
-        Background::Polar => polar(s),
+        Background::Semilog | Background::Loglog => log_paper(s, bg == Background::Loglog, w, h),
+        Background::Smith => smith(s, w, h),
+        Background::Polar => polar(s, w, h),
+        Background::Bodemag => bode(s, (80.0, 70.0, w - 40.0, h - 70.0), true, 5),
+        Background::Bodephase => bode(s, (80.0, 70.0, w - 40.0, h - 70.0), false, 5),
+        Background::Bode => {
+            bode(s, (80.0, 70.0, w - 40.0, h / 2.0 - 50.0), true, 4);
+            bode(s, (80.0, h / 2.0 + 50.0, w - 40.0, h - 70.0), false, 4);
+        }
         Background::Todo => {
             let mut y = 100.0;
-            while y < PAGE_H - 40.0 {
-                line(s, 90.0, y, PAGE_W - 40.0, y);
+            while y < h - 40.0 {
+                line(s, 90.0, y, w - 40.0, y);
                 let _ = write!(s, r#"<rect x="40" y="{}" width="26" height="26" rx="5"/>"#, y - 32.0);
                 y += 64.0;
             }
@@ -240,9 +248,9 @@ fn background(s: &mut String, bg: Background) {
     if bg == Background::Dots {
         s.push_str(r##"<g fill="#B8C4D6">"##);
         let mut y = 40.0;
-        while y < PAGE_H {
+        while y < h {
             let mut x = 40.0;
-            while x < PAGE_W {
+            while x < w {
                 let _ = write!(s, r#"<circle cx="{x}" cy="{y}" r="2"/>"#);
                 x += 40.0;
             }
@@ -252,25 +260,25 @@ fn background(s: &mut String, bg: Background) {
     }
     if matches!(bg, Background::Half | Background::HalfGrid) {
         s.push_str(r##"<g stroke="#E28B8B" stroke-width="2.5">"##);
-        line(s, PAGE_W / 2.0, 40.0, PAGE_W / 2.0, PAGE_H - 40.0);
+        line(s, w / 2.0, 40.0, w / 2.0, h - 40.0);
         s.push_str("</g>");
     }
     if bg == Background::HalfH {
         s.push_str(r##"<g stroke="#E28B8B" stroke-width="2.5">"##);
-        line(s, 30.0, PAGE_H / 2.0, PAGE_W - 30.0, PAGE_H / 2.0);
+        line(s, 30.0, h / 2.0, w - 30.0, h / 2.0);
         s.push_str("</g>");
     }
     if bg == Background::Cornell {
-        let bottom = PAGE_H - 280.0;
+        let bottom = h - 280.0;
         s.push_str(r##"<g stroke="#E28B8B" stroke-width="2.5">"##);
         line(s, 250.0, 40.0, 250.0, bottom);
-        line(s, 0.0, bottom, PAGE_W, bottom);
+        line(s, 0.0, bottom, w, bottom);
         s.push_str("</g>");
     }
 }
 
-fn log_paper(s: &mut String, both: bool) {
-    let (left, right, top, bottom) = (70.0, PAGE_W - 40.0, 60.0, PAGE_H - 60.0);
+fn log_paper(s: &mut String, both: bool, w: f32, h: f32) {
+    let (left, right, top, bottom) = (70.0, w - 40.0, 60.0, h - 60.0);
     let dh = (bottom - top) / 4.0;
     for d in 0..4 {
         let y0 = bottom - d as f32 * dh;
@@ -298,8 +306,8 @@ fn log_paper(s: &mut String, both: bool) {
     }
 }
 
-fn smith(s: &mut String) {
-    let (cx, cy, r) = (PAGE_W / 2.0, 500.0, 400.0);
+fn smith(s: &mut String, w: f32, h: f32) {
+    let (cx, cy, r) = (w / 2.0, 500.0, 400.0);
     let _ = write!(s, r#"<clipPath id="smith"><circle cx="{cx}" cy="{cy}" r="{r}"/></clipPath><g clip-path="url(#smith)">"#);
     for v in [0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 3.0, 4.0, 5.0, 10.0, 20.0] {
         let _ = write!(s, r#"<circle cx="{}" cy="{cy}" r="{}"/>"#, cx + r * v / (1.0 + v), r / (1.0 + v));
@@ -310,14 +318,14 @@ fn smith(s: &mut String) {
     let _ = write!(s, r#"<circle cx="{cx}" cy="{cy}" r="{r}"/><circle cx="{cx}" cy="{cy}" r="{}"/><circle cx="{cx}" cy="{cy}" r="{}"/>"#, r + 30.0, r + 46.0);
     line(s, cx - r, cy, cx + r, cy);
     let mut y = 1010.0;
-    while y < PAGE_H - 30.0 {
-        line(s, 40.0, y, PAGE_W - 40.0, y);
+    while y < h - 30.0 {
+        line(s, 40.0, y, w - 40.0, y);
         y += 40.0;
     }
 }
 
-fn polar(s: &mut String) {
-    let (cx, cy, r) = (PAGE_W / 2.0, 520.0, 440.0);
+fn polar(s: &mut String, w: f32, h: f32) {
+    let (cx, cy, r) = (w / 2.0, 520.0, 440.0);
     for i in 1..=10 {
         let _ = write!(s, r#"<circle cx="{cx}" cy="{cy}" r="{}"/>"#, r * i as f32 / 10.0);
     }
@@ -326,9 +334,39 @@ fn polar(s: &mut String) {
         line(s, cx + a.cos() * r * 0.1, cy - a.sin() * r * 0.1, cx + a.cos() * r, cy - a.sin() * r);
     }
     let mut y = 1040.0;
-    while y < PAGE_H - 30.0 {
-        line(s, 40.0, y, PAGE_W - 40.0, y);
+    while y < h - 30.0 {
+        line(s, 40.0, y, w - 40.0, y);
         y += 40.0;
+    }
+}
+
+/// Una gráfica de Bode en la caja (izquierda, arriba, derecha, abajo), como en la
+/// tablet: `decades` décadas de frecuencia a lo ancho y, a lo alto, 8 divisiones
+/// (magnitud: marcas cada 1/5; fase: de 180° a −180°, marcas cada 15°).
+fn bode(s: &mut String, (left, top, right, bottom): (f32, f32, f32, f32), mag: bool, decades: u32) {
+    let dw = (right - left) / decades as f32;
+    for d in 0..decades {
+        let x0 = left + d as f32 * dw;
+        for k in 1..10 {
+            let x = x0 + dw * (k as f32).log10();
+            line(s, x, top, x, bottom);
+        }
+    }
+    line(s, right, top, right, bottom);
+    let minor = if mag { 5 } else { 3 };
+    let n = 8 * minor;
+    for i in 0..=n {
+        let y = top + (bottom - top) * i as f32 / n as f32;
+        line(s, left, y, right, y);
+    }
+    line(s, left, top, left, bottom);
+    if !mag {
+        s.push_str(r##"</g><g fill="#6B7A90" font-family="sans-serif" font-size="15" text-anchor="middle">"##);
+        for step in 0..=8 {
+            let y = top + (bottom - top) * step as f32 / 8.0;
+            let _ = write!(s, r#"<text x="{}" y="{}">{}°</text>"#, left - 36.0, y + 5.0, 180 - 45 * step);
+        }
+        s.push_str(r##"</g><g stroke="#C9D3E3" stroke-width="1" fill="none">"##);
     }
 }
 
@@ -496,7 +534,21 @@ mod tests {
     use super::*;
 
     fn page(strokes: Vec<Stroke>, background: Background) -> Page {
-        Page { id: "p".into(), notebook: "n".into(), version: 1, background, strokes, items: vec![], bg_asset: None, bg_text: None, notes: vec![], marks: vec![] }
+        Page { id: "p".into(), notebook: "n".into(), version: 1, background, landscape: false, strokes, items: vec![], bg_asset: None, bg_text: None, notes: vec![], marks: vec![] }
+    }
+
+    #[test]
+    fn hoja_acostada_y_bode() {
+        let mut p = page(vec![], Background::Bodephase);
+        p.landscape = true;
+        let svg = page_svg(&p, "");
+        assert!(svg.contains(r#"viewBox="0 0 1414 1000""#), "la hoja acostada mide 1414 × 1000");
+        assert!(svg.contains("-180°"), "la fase lleva los ángulos");
+        // Una página que llega con la plantilla nueva se lee bien.
+        let json = r#"{"id":"p","notebook":"n","background":"bode","landscape":false,"strokes":[],"items":[]}"#;
+        let q: Page = serde_json::from_str(json).unwrap();
+        assert_eq!(q.background, Background::Bode);
+        assert!(page_svg(&q, "").contains(r#"viewBox="0 0 1000 1414""#));
     }
 
     #[test]

@@ -29,6 +29,12 @@ final class Native {
     static native String pdfText(long handle, int page);
     static native void pdfClose(long handle);
 
+    /** Lector de páginas escaneadas (OCR) con los dos modelos; 0 si no se pudo. */
+    static native long ocrOpen(byte[] detection, byte[] recognition);
+    /** El texto de una imagen RGBA; null si falló. */
+    static native String ocrRead(long handle, byte[] rgba, int width, int height);
+    static native void ocrClose(long handle);
+
     /** Asa de la presentación, o 0 si no se pudo leer. */
     static native long deckOpen(byte[] data);
     static native int deckSlides(long handle);

@@ -322,9 +322,7 @@ public final class PdfActivity extends Activity {
             Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(b);
             c.drawColor(0xFFFFFFFF);
-            float k = w / Ink.W;
-            c.scale(k, k);
-            renderer().drawPage(c, styled(p), k, null, null);
+            renderer().drawFitted(c, styled(p), w, h);
             main.post(() -> {
                 if (isDestroyed()) {
                     b.recycle();
@@ -486,19 +484,27 @@ public final class PdfActivity extends Activity {
         edge.setStrokeWidth(0.5f);
         edge.setColor(0xFFBDBDBD);
         int sheet = 0;
+        float basePw = pw, basePh = ph, baseW = cellW, baseH = cellH;
         for (int i = 0; i < pages.size(); i += perSheet) {
+            // Una página por hoja: si va acostada, la hoja del PDF también.
+            boolean wide = perSheet == 1 && pages.get(i).landscape;
+            pw = wide ? basePh : basePw;
+            ph = wide ? basePw : basePh;
+            cellW = wide ? baseH : baseW;
+            cellH = wide ? baseW : baseH;
             PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder((int) pw, (int) ph, ++sheet).create());
             Canvas c = page.getCanvas();
             for (int k = 0; k < perSheet && i + k < pages.size(); k++) {
+                Ink.Page p = pages.get(i + k);
                 float x = margin + (k % cols) * (cellW + margin), y = margin + (k / cols) * (cellH + margin);
-                float s = Math.min(cellW / Ink.W, cellH / Ink.H);
+                float s = Math.min(cellW / p.w(), cellH / p.h());
                 c.save();
-                c.translate(x + (cellW - Ink.W * s) / 2, y + (cellH - Ink.H * s) / 2);
+                c.translate(x + (cellW - p.w() * s) / 2, y + (cellH - p.h() * s) / 2);
                 c.scale(s, s);
-                c.clipRect(0, 0, Ink.W, Ink.H);
-                r.drawPage(c, pages.get(i + k), 1, null, null);
+                c.clipRect(0, 0, p.w(), p.h());
+                r.drawPage(c, p, 1, null, null);
                 c.restore();
-                if (perSheet > 1) c.drawRect(x + (cellW - Ink.W * s) / 2, y + (cellH - Ink.H * s) / 2, x + (cellW + Ink.W * s) / 2, y + (cellH + Ink.H * s) / 2, edge);
+                if (perSheet > 1) c.drawRect(x + (cellW - p.w() * s) / 2, y + (cellH - p.h() * s) / 2, x + (cellW + p.w() * s) / 2, y + (cellH + p.h() * s) / 2, edge);
             }
             doc.finishPage(page);
         }

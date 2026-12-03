@@ -282,16 +282,34 @@ final class Store {
         return n;
     }
 
+    /** Un cuaderno que llegó en un archivo «.synctablet» (ya con ids nuevos): queda arriba en Inicio. */
+    synchronized void adoptNotebook(Ink.Notebook n, java.util.List<Ink.Page> made) {
+        n.updated = System.currentTimeMillis();
+        for (Ink.Page p : made) {
+            pages.put(p.id, p);
+            savePage(p);
+        }
+        notebooks.add(0, n);
+        saveNotebooks();
+    }
+
     /** Página nueva al final del cuaderno, con el fondo de la anterior. */
     /** Hoja con que nacen los cuadernos nuevos (Personalizar → Formato de cuaderno). */
     static volatile String defaultPaper = Ink.LINES;
 
     synchronized Ink.Page addPage(Ink.Notebook n) {
         Ink.Page p = new Ink.Page(Ink.newId(), n.id);
-        if (n.pages.isEmpty()) p.background = defaultPaper;
+        if (n.pages.isEmpty()) {
+            p.background = defaultPaper;
+            p.landscape = Ink.landscapeTemplate(defaultPaper);
+        }
         if (!n.pages.isEmpty()) {
             Ink.Page last = page(n.pages.get(n.pages.size() - 1));
-            if (last != null) p.background = last.background;
+            // Sigue igual que la anterior: misma hoja y misma orientación.
+            if (last != null) {
+                p.background = last.background;
+                p.landscape = last.landscape;
+            }
         }
         n.pages.add(p.id);
         pages.put(p.id, p);
@@ -306,7 +324,10 @@ final class Store {
         at = Math.max(0, Math.min(n.pages.size(), at));
         if (at > 0) {
             Ink.Page before = page(n.pages.get(at - 1));
-            if (before != null) p.background = before.background;
+            if (before != null) {
+                p.background = before.background;
+                p.landscape = before.landscape;
+            }
         }
         n.pages.add(at, p.id);
         if (right && at > 0) n.right.add(p.id);

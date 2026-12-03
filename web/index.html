@@ -362,6 +362,26 @@ a { color: inherit; }
   .save-state, .follow .lbl { display: none; }
   .paper-wrap { padding: 12px; }
 }
+/* ---------- Formato dentro del texto (el mismo que en la tablet) ---------- */
+:root { --c-gray:#6B7280; --c-red:#DC2626; --c-orange:#EA580C; --c-green:#16A34A; --c-blue:#2563EB; --c-purple:#9333EA;
+  --h-yellow:#FEF08A; --h-green:#BBF7D0; --h-blue:#BFDBFE; --h-pink:#FBCFE8; --h-orange:#FED7AA; }
+:root[data-theme="dark"] { --c-gray:#9CA3AF; --c-red:#F87171; --c-orange:#FB923C; --c-green:#4ADE80; --c-blue:#60A5FA; --c-purple:#C084FC;
+  --h-yellow:#713F12; --h-green:#14532D; --h-blue:#1E3A8A; --h-pink:#831843; --h-orange:#7C2D12; }
+.bt .m-b { font-weight: 700; }
+.bt .m-i { font-style: italic; }
+.bt .m-u { text-decoration: underline; }
+.bt .m-s { text-decoration: line-through; }
+.bt .m-u.m-s { text-decoration: underline line-through; }
+.bt [data-m*="h:"] { border-radius: 3px; padding: 1px 0; }
+.fmt-bar { position: fixed; z-index: 60; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 10px;
+  background: var(--card); box-shadow: var(--shadow-menu); opacity: 0; transform: translateY(4px); pointer-events: none;
+  transition: opacity .14s ease, transform .14s ease; }
+.fmt-bar.on { opacity: 1; transform: none; pointer-events: auto; }
+.fmt-bar button { min-width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; padding: 0 6px; }
+.fmt-bar button:hover { background: var(--hover); }
+.fmt-bar button.active { color: var(--accent); background: var(--selected); }
+.fmt-bar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.fmt-bar .dot { min-width: 22px; width: 22px; height: 22px; border-radius: 50%; padding: 0; margin: 0 2px; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -769,7 +789,7 @@ a { color: inherit; }
     el.innerHTML = handle + pre + '<div class="bt" spellcheck="true"></div>';
     var bt = el.querySelector(".bt");
     setEditable(bt);
-    bt.textContent = b.text;
+    renderRich(bt, b.text, b.marks);
     bt.dataset.placeholder = PLACEHOLDER[b.type] || "";
     return el;
   }
@@ -835,6 +855,160 @@ a { color: inherit; }
     range.collapse(true);
     sel.removeAllRanges(); sel.addRange(range);
   }
+  /* ---------- formato: [inicio, fin, estilo] como en la tablet ---------- */
+  var MARK_ORDER = ["b", "i", "u", "s"];
+  function markClasses(k) {
+    if (k.indexOf("c:") === 0) return { style: "color:var(--c-" + k.slice(2) + ")" };
+    if (k.indexOf("h:") === 0) return { style: "background:var(--h-" + k.slice(2) + ")" };
+    return { cls: "m-" + k };
+  }
+  // Pinta el texto con su formato en el elemento editable.
+  function renderRich(bt, text, marks) {
+    if (!marks || !marks.length) { bt.textContent = text; return; }
+    var n = text.length, at = [];
+    for (var p = 0; p < n; p++) at.push([]);
+    marks.forEach(function (m) {
+      for (var q = Math.max(0, m[0]); q < Math.min(n, m[1]); q++) if (at[q].indexOf(m[2]) < 0) at[q].push(m[2]);
+    });
+    bt.textContent = "";
+    var i = 0;
+    while (i < n) {
+      var key = at[i].slice().sort().join(" "), j = i + 1;
+      while (j < n && at[j].slice().sort().join(" ") === key) j++;
+      var part = text.slice(i, j);
+      if (!key) bt.appendChild(document.createTextNode(part));
+      else {
+        var sp = document.createElement("span"), cls = [], st = [];
+        sp.dataset.m = key;
+        key.split(" ").forEach(function (k) { var c = markClasses(k); if (c.cls) cls.push(c.cls); if (c.style) st.push(c.style); });
+        sp.className = cls.join(" ");
+        if (st.length) sp.setAttribute("style", st.join(";"));
+        sp.textContent = part;
+        bt.appendChild(sp);
+      }
+      i = j;
+    }
+  }
+  // Lee del elemento el formato que tiene ahora (tras escribir dentro).
+  function readRich(bt) {
+    var runs = [], off = 0;
+    var walker = document.createTreeWalker(bt, NodeFilter.SHOW_TEXT, null);
+    while (walker.nextNode()) {
+      var node = walker.currentNode, len = node.textContent.length, keys = [];
+      for (var el = node.parentNode; el && el !== bt; el = el.parentNode) {
+        if (el.dataset && el.dataset.m) el.dataset.m.split(" ").forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+      }
+      keys.forEach(function (k) {
+        var last = null;
+        for (var r = runs.length - 1; r >= 0; r--) if (runs[r][2] === k && runs[r][1] === off) { last = runs[r]; break; }
+        if (last) last[1] = off + len; else if (len) runs.push([off, off + len, k]);
+      });
+      off += len;
+    }
+    return runs;
+  }
+  function sliceMarks(marks, from, to) {
+    return (marks || []).map(function (m) { return [Math.max(from, m[0]) - from, Math.min(to, m[1]) - from, m[2]]; })
+      .filter(function (m) { return m[1] > m[0]; });
+  }
+  function selRange(bt) {
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return null;
+    var r = sel.getRangeAt(0);
+    if (!bt.contains(r.startContainer) || !bt.contains(r.endContainer)) return null;
+    var pre = r.cloneRange(); pre.selectNodeContents(bt); pre.setEnd(r.startContainer, r.startOffset);
+    var s0 = pre.toString().length;
+    return [s0, s0 + r.toString().length];
+  }
+  function nodeAt(bt, offset) {
+    var left = offset, walker = document.createTreeWalker(bt, NodeFilter.SHOW_TEXT, null), last = null;
+    while (walker.nextNode()) {
+      last = walker.currentNode;
+      if (left <= last.textContent.length) return [last, left];
+      left -= last.textContent.length;
+    }
+    return last ? [last, last.textContent.length] : [bt, 0];
+  }
+  function setRange(bt, a, b) {
+    var s0 = nodeAt(bt, a), e0 = nodeAt(bt, b), r = document.createRange();
+    r.setStart(s0[0], s0[1]); r.setEnd(e0[0], e0[1]);
+    var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
+  function hasMark(marks, a, b, key) {
+    for (var p = a; p < b; p++) {
+      if (!(marks || []).some(function (m) { return m[2] === key && m[0] <= p && m[1] > p; })) return false;
+    }
+    return b > a;
+  }
+  function groupOf(k) { return k.indexOf("c:") === 0 ? "c:" : k.indexOf("h:") === 0 ? "h:" : k; }
+  // Pone o quita un estilo en la selección (null: quita todo el formato).
+  function toggleMark(key) {
+    var bt = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".bt") : null;
+    if (!bt) return;
+    var rg = selRange(bt); if (!rg || rg[0] === rg[1]) return;
+    var id = bt.closest(".block").dataset.id, i = findBlock(id); if (i < 0) return;
+    var b = S.note.blocks[i], marks = readRich(bt), a = rg[0], e = rg[1];
+    var on = key && hasMark(marks, a, e, key), out = [];
+    marks.forEach(function (m) {
+      if (key && groupOf(m[2]) !== groupOf(key)) { out.push(m); return; }
+      if (m[0] < a) out.push([m[0], Math.min(m[1], a), m[2]]);
+      if (m[1] > e) out.push([Math.max(m[0], e), m[1], m[2]]);
+    });
+    if (key && !on) out.push([a, e, key]);
+    b.marks = out.filter(function (m) { return m[1] > m[0]; });
+    if (!b.marks.length) delete b.marks;
+    renderRich(bt, b.text, b.marks);
+    setRange(bt, a, e);
+    scheduleSave();
+    fmt.update();
+  }
+  // La barrita que sale al seleccionar texto: negrita, cursiva, colores…
+  var fmt = (function () {
+    var bar = document.createElement("div");
+    bar.className = "fmt-bar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Formato");
+    var keys = [["b", "<b>B</b>", "Negrita (Ctrl+B)"], ["i", "<i>I</i>", "Cursiva (Ctrl+I)"], ["u", "<u>U</u>", "Subrayado (Ctrl+U)"],
+      ["s", "<s>S</s>", "Tachado (Ctrl+Mayús+S)"], ["|"],
+      ["c:red"], ["c:orange"], ["c:green"], ["c:blue"], ["c:purple"], ["c:gray"], ["|"],
+      ["h:yellow"], ["h:green"], ["h:blue"], ["h:pink"], ["|"], [null, "<s>T</s><small>x</small>", "Quitar formato"]];
+    var names = { red: "rojo", orange: "naranja", green: "verde", blue: "azul", purple: "morado", gray: "gris", yellow: "amarillo", pink: "rosa" };
+    keys.forEach(function (k) {
+      if (k[0] === "|") { var sp = document.createElement("span"); sp.className = "sep"; bar.appendChild(sp); return; }
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.key = k[0] || "";
+      if (k[0] && k[0].indexOf("c:") === 0) { btn.className = "dot"; btn.textContent = "A"; btn.style.color = "var(--c-" + k[0].slice(2) + ")"; btn.title = "Letra " + names[k[0].slice(2)]; }
+      else if (k[0] && k[0].indexOf("h:") === 0) { btn.className = "dot"; btn.style.background = "var(--h-" + k[0].slice(2) + ")"; btn.title = "Resaltar en " + names[k[0].slice(2)]; }
+      else { btn.innerHTML = k[1]; btn.title = k[2]; }
+      btn.setAttribute("aria-label", btn.title);
+      // Sin quitar el foco ni la selección del texto.
+      btn.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      btn.addEventListener("click", function () { toggleMark(k[0]); });
+      bar.appendChild(btn);
+    });
+    document.body.appendChild(bar);
+    function update() {
+      var bt = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".bt") : null;
+      var rg = bt && selRange(bt);
+      if (!rg || rg[0] === rg[1]) { bar.classList.remove("on"); return; }
+      var marks = readRich(bt);
+      Array.prototype.forEach.call(bar.querySelectorAll("button"), function (btn) {
+        var k = btn.dataset.key;
+        btn.classList.toggle("active", !!k && hasMark(marks, rg[0], rg[1], k));
+      });
+      var rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+      bar.classList.add("on");
+      var w = bar.offsetWidth, h = bar.offsetHeight;
+      var x = Math.max(8, Math.min(window.innerWidth - w - 8, rect.left + rect.width / 2 - w / 2));
+      var y = rect.top - h - 8 < 8 ? rect.bottom + 8 : rect.top - h - 8;
+      bar.style.left = x + "px"; bar.style.top = y + "px";
+    }
+    document.addEventListener("selectionchange", update);
+    window.addEventListener("scroll", update, true);
+    return { update: update };
+  })();
+
   function focusBlock(id, atEnd) {
     var el = elFor(id); if (!el) return;
     var bt = el.querySelector(".bt");
@@ -866,7 +1040,7 @@ a { color: inherit; }
     var b = S.note.blocks[i];
     b.type = type;
     if (type !== "todo") b.checked = false;
-    if (type === "divider") b.text = "";
+    if (type === "divider") { b.text = ""; delete b.marks; }
     delete b.page; delete b.label;
     replaceBlockEl(b);
     scheduleSave();
@@ -880,7 +1054,7 @@ a { color: inherit; }
   function makeTabletBlock(id, pageId) {
     var i = findBlock(id); if (i < 0) return;
     var b = S.note.blocks[i];
-    b.type = "tablet"; b.text = ""; b.checked = false; b.page = pageId; b.label = pageLabel(pageId) || "Página de la tablet";
+    b.type = "tablet"; b.text = ""; delete b.marks; b.checked = false; b.page = pageId; b.label = pageLabel(pageId) || "Página de la tablet";
     replaceBlockEl(b);
     var next = S.note.blocks[i + 1];
     if (!next) next = insertBlockAfter(id, "text", "");
@@ -906,9 +1080,11 @@ a { color: inherit; }
     var id = bt.closest(".block").dataset.id, i = findBlock(id); if (i < 0) return;
     var text = bt.textContent.replace(/ /g, " ");
     for (var k = 0; k < SHORTCUTS.length; k++) {
-      if (SHORTCUTS[k][0].test(text)) { S.note.blocks[i].text = ""; bt.textContent = ""; setType(id, SHORTCUTS[k][1]); return; }
+      if (SHORTCUTS[k][0].test(text)) { S.note.blocks[i].text = ""; delete S.note.blocks[i].marks; bt.textContent = ""; setType(id, SHORTCUTS[k][1]); return; }
     }
     S.note.blocks[i].text = bt.textContent;
+    var marks = readRich(bt);
+    if (marks.length) S.note.blocks[i].marks = marks; else delete S.note.blocks[i].marks;
     if (slash.open && slash.block === id) slash.filter(text);
     else if (text === "/") slash.show(id);
     scheduleSave();
@@ -929,13 +1105,22 @@ a { color: inherit; }
       return;
     }
     var off = caretOffset(bt), text = bt.textContent;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      var fk = e.key.toLowerCase(), want = !e.shiftKey && fk === "b" ? "b" : !e.shiftKey && fk === "i" ? "i" : !e.shiftKey && fk === "u" ? "u" :
+        e.shiftKey && fk === "s" ? "s" : e.shiftKey && fk === "h" ? "h:yellow" : null;
+      if (want) { e.preventDefault(); toggleMark(want); return; }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       var list = ["bullet", "number", "todo"].indexOf(b.type) >= 0;
       if (list && !text) { setType(id, "text"); return; }
-      var before = text.slice(0, off), after = text.slice(off);
-      b.text = before; bt.textContent = before;
+      var before = text.slice(0, off), after = text.slice(off), all = readRich(bt);
+      b.text = before;
+      b.marks = sliceMarks(all, 0, off); if (!b.marks.length) delete b.marks;
+      renderRich(bt, before, b.marks);
       var nb = insertBlockAfter(id, list ? b.type : "text", after);
+      var am = sliceMarks(all, off, text.length);
+      if (am.length) { nb.marks = am; replaceBlockEl(nb); }
       focusBlock(nb.id, false);
     } else if (e.key === "Backspace" && off === 0 && !window.getSelection().toString()) {
       if (b.type !== "text") { e.preventDefault(); setType(id, "text"); focusBlock(id, false); return; }
@@ -945,9 +1130,11 @@ a { color: inherit; }
       if (p.type === "divider" || p.type === "tablet") { if (!text) { removeBlock(id); focusBlock(p.id); } else removeBlock(p.id); return; }
       var join = p.text.length;
       p.text += text;
+      var merged = (p.marks || []).concat(readRich(bt).map(function (m) { return [m[0] + join, m[1] + join, m[2]]; }));
+      if (merged.length) p.marks = merged; else delete p.marks;
       removeBlock(id);
       var pel = elFor(p.id).querySelector(".bt");
-      pel.textContent = p.text;
+      renderRich(pel, p.text, p.marks);
       setCaret(pel, join);
       scheduleSave();
     } else if (e.key === "ArrowUp" && off === 0) {
@@ -1473,6 +1660,22 @@ a { color: inherit; }
       ctx.strokeStyle = "#E28B8B"; ctx.lineWidth = 2.5; ctx.beginPath();
       ctx.moveTo(250, 40); ctx.lineTo(250, H - 280); hline(H - 280); ctx.stroke();
     }
+    if (bg === "bodemag" || bg === "bodephase") bode(80, 70, W - 40, H - 70, bg === "bodemag", 5);
+    if (bg === "bode") { bode(80, 70, W - 40, H / 2 - 50, true, 4); bode(80, H / 2 + 50, W - 40, H - 70, false, 4); }
+  }
+
+  /* Bode como en la tablet: décadas de frecuencia a lo ancho; magnitud o fase (180° a −180°) a lo alto. */
+  function bode(l, t, r, b, mag, decades) {
+    var d, k, i, x, y, dw = (r - l) / decades, minor = mag ? 5 : 3, n = 8 * minor;
+    ctx.strokeStyle = "#C9D3E3"; ctx.lineWidth = 1; ctx.beginPath();
+    for (d = 0; d < decades; d++) for (k = 1; k < 10; k++) { x = l + d * dw + dw * Math.log10(k); ctx.moveTo(x, t); ctx.lineTo(x, b); }
+    ctx.moveTo(r, t); ctx.lineTo(r, b);
+    for (i = 0; i <= n; i++) { y = t + (b - t) * i / n; hline(y, l, r); }
+    ctx.stroke();
+    if (!mag) {
+      ctx.fillStyle = "#6B7A90"; ctx.font = "15px sans-serif"; ctx.textAlign = "center";
+      for (i = 0; i <= 8; i++) ctx.fillText((180 - 45 * i) + "°", l - 36, t + (b - t) * i / 8 + 5);
+    }
   }
 
   var images = {};
@@ -1563,11 +1766,14 @@ a { color: inherit; }
     var scale = Math.max(0.1, Math.min((box.width - pad) / W, (box.height - pad) / H));
     var cssW = Math.floor(W * scale), cssH = Math.floor(H * scale);
     canvas.style.width = cssW + "px"; canvas.style.height = cssH + "px";
-    if (canvas.width !== Math.round(cssW * dpr)) { canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr); }
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) { canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr); }
   }
 
   function render() {
     if (S.view !== "tablet" || canvas.hidden) return;
+    // Una hoja acostada (horizontal) mide al revés.
+    var wide = !!(S.tpage && S.tpage.landscape);
+    W = wide ? 1414 : 1000; H = wide ? 1000 : 1414;
     fit();
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, W, H);

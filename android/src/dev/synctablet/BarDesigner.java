@@ -286,6 +286,25 @@ final class BarDesigner {
         size.addView(normal, gap);
         content.addView(size);
 
+        // Circuitos: la bandeja en la barra de abajo (por defecto) o la rueda al tocar la hoja.
+        section("Componentes de circuito");
+        LinearLayout picker = row();
+        boolean wheel = BarSettings.circuitWheel(a);
+        TextView wheelPill = pill("Rueda al tocar la hoja", wheel), barPill = pill("Barra de abajo", !wheel);
+        wheelPill.setOnClickListener(v -> {
+            BarSettings.prefs(a).edit().putString(BarSettings.CIRCUIT_PICKER, BarSettings.PICK_WHEEL).apply();
+            changed();
+        });
+        barPill.setOnClickListener(v -> {
+            BarSettings.prefs(a).edit().putString(BarSettings.CIRCUIT_PICKER, BarSettings.PICK_BAR).apply();
+            changed();
+        });
+        picker.addView(barPill);
+        LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(-2, -2);
+        gap2.leftMargin = dp(6);
+        picker.addView(wheelPill, gap2);
+        content.addView(picker);
+
         // Botones: encendido = en la barra; apagado = en «⋯».
         section("Botones de la barra");
         TextView bh = Ui.text(a, "Apagados quedan en «⋯».", 12, MUTED, false);

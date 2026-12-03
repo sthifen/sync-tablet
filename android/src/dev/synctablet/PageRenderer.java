@@ -107,13 +107,37 @@ final class PageRenderer {
         return b;
     }
 
+    /** Medidas de la hoja que se pinta: de pie W × H, acostada H × W. */
+    private float W = Ink.W, H = Ink.H;
+
+    /** Para pintar sólo una plantilla (muestras): de pie o acostada. */
+    void setSheet(boolean landscape) {
+        W = landscape ? Ink.H : Ink.W;
+        H = landscape ? Ink.W : Ink.H;
+    }
+
+    /**
+     * La página entera dentro de una caja de w × h (miniaturas, PDF), centrada: una
+     * hoja acostada en una caja de pie queda con franjas arriba y abajo.
+     */
+    void drawFitted(Canvas c, Ink.Page p, float w, float h) {
+        float k = Math.min(w / p.w(), h / p.h());
+        c.save();
+        c.translate((w - p.w() * k) / 2, (h - p.h() * k) / 2);
+        c.scale(k, k);
+        c.clipRect(0, 0, p.w(), p.h());
+        drawPage(c, p, k, null, null);
+        c.restore();
+    }
+
     /** Lo que importa de la página: la imagen de fondo si la tiene, o la hoja. */
     RectF contentRect(Ink.Page p) {
+        setSheet(p.landscape);
         Bitmap bg = asset(p.bgAsset);
-        if (bg == null) return new RectF(0, 0, Ink.W, Ink.H);
-        float k = Math.min(Ink.W / bg.getWidth(), Ink.H / bg.getHeight());
+        if (bg == null) return new RectF(0, 0, W, H);
+        float k = Math.min(W / bg.getWidth(), H / bg.getHeight());
         float w = bg.getWidth() * k, h = bg.getHeight() * k;
-        return new RectF((Ink.W - w) / 2, (Ink.H - h) / 2, (Ink.W + w) / 2, (Ink.H + h) / 2);
+        return new RectF((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2);
     }
 
     /**
@@ -122,14 +146,15 @@ final class PageRenderer {
      */
     void drawPage(Canvas c, Ink.Page p, float lineScale, Set<String> hidden, Set<String> revealed) {
         if (hidden == null) hidden = Collections.emptySet();
-        c.drawRect(0, 0, Ink.W, Ink.H, sheet);
+        setSheet(p.landscape);
+        c.drawRect(0, 0, W, H, sheet);
         Bitmap bg = asset(p.bgAsset);
         if (bg != null) {
-            float k = Math.min(Ink.W / bg.getWidth(), Ink.H / bg.getHeight());
+            float k = Math.min(W / bg.getWidth(), H / bg.getHeight());
             float w = bg.getWidth() * k, h = bg.getHeight() * k;
             // Un PDF blanco bajo tinta blanca no dejaría ver nada.
             bitmap.setColorFilter(dark ? DARK_SCAN : null);
-            c.drawBitmap(bg, null, new RectF((Ink.W - w) / 2, (Ink.H - h) / 2, (Ink.W + w) / 2, (Ink.H + h) / 2), bitmap);
+            c.drawBitmap(bg, null, new RectF((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2), bitmap);
             bitmap.setColorFilter(null);
         } else if (p.bgAsset == null) {
             drawBackground(c, p.background, lineScale);
@@ -171,84 +196,84 @@ final class PageRenderer {
             case Ink.LINES:
             case Ink.GRID:
             case Ink.CORNELL:
-                for (float y = 80; y < Ink.H; y += 40) c.drawLine(0, y, Ink.W, y, lines);
-                if (Ink.GRID.equals(bg)) for (float x = 40; x < Ink.W; x += 40) c.drawLine(x, 0, x, Ink.H, lines);
+                for (float y = 80; y < H; y += 40) c.drawLine(0, y, W, y, lines);
+                if (Ink.GRID.equals(bg)) for (float x = 40; x < W; x += 40) c.drawLine(x, 0, x, H, lines);
                 if (Ink.CORNELL.equals(bg)) {
-                    float bottom = Ink.H - 280;
+                    float bottom = H - 280;
                     c.drawLine(250, 40, 250, bottom, margin);
-                    c.drawLine(0, bottom, Ink.W, bottom, margin);
+                    c.drawLine(0, bottom, W, bottom, margin);
                 }
                 break;
             case Ink.DOTS:
-                for (float y = 40; y < Ink.H; y += 40) for (float x = 40; x < Ink.W; x += 40) c.drawCircle(x, y, 2, dots);
+                for (float y = 40; y < H; y += 40) for (float x = 40; x < W; x += 40) c.drawCircle(x, y, 2, dots);
                 break;
             case Ink.MUSIC:
-                for (float top = 120; top + 48 < Ink.H - 40; top += 110) {
-                    for (int k = 0; k < 5; k++) c.drawLine(60, top + 12 * k, Ink.W - 60, top + 12 * k, lines);
+                for (float top = 120; top + 48 < H - 40; top += 110) {
+                    for (int k = 0; k < 5; k++) c.drawLine(60, top + 12 * k, W - 60, top + 12 * k, lines);
                 }
                 break;
             case Ink.TODO:
-                for (float y = 100; y < Ink.H - 40; y += 64) {
-                    c.drawLine(90, y, Ink.W - 40, y, lines);
+                for (float y = 100; y < H - 40; y += 64) {
+                    c.drawLine(90, y, W - 40, y, lines);
                     c.drawRoundRect(new RectF(40, y - 32, 66, y - 6), 5, 5, lines);
                 }
                 break;
             case Ink.HALF:
                 // Partida a la mitad: dos columnas con rayas y una línea al centro.
-                for (float y = 80; y < Ink.H; y += 40) {
-                    c.drawLine(30, y, Ink.W / 2 - 20, y, lines);
-                    c.drawLine(Ink.W / 2 + 20, y, Ink.W - 30, y, lines);
+                for (float y = 80; y < H; y += 40) {
+                    c.drawLine(30, y, W / 2 - 20, y, lines);
+                    c.drawLine(W / 2 + 20, y, W - 30, y, lines);
                 }
-                c.drawLine(Ink.W / 2, 40, Ink.W / 2, Ink.H - 40, margin);
+                c.drawLine(W / 2, 40, W / 2, H - 40, margin);
                 break;
             case Ink.HALF_GRID:
-                for (float y = 40; y < Ink.H; y += 40) c.drawLine(0, y, Ink.W, y, lines);
-                for (float x = 40; x < Ink.W; x += 40) c.drawLine(x, 0, x, Ink.H, lines);
-                c.drawLine(Ink.W / 2, 0, Ink.W / 2, Ink.H, margin);
+                for (float y = 40; y < H; y += 40) c.drawLine(0, y, W, y, lines);
+                for (float x = 40; x < W; x += 40) c.drawLine(x, 0, x, H, lines);
+                c.drawLine(W / 2, 0, W / 2, H, margin);
                 break;
             case Ink.HALF_H:
-                for (float y = 80; y < Ink.H; y += 40) if (Math.abs(y - Ink.H / 2) > 30) c.drawLine(0, y, Ink.W, y, lines);
-                c.drawLine(30, Ink.H / 2, Ink.W - 30, Ink.H / 2, margin);
+                for (float y = 80; y < H; y += 40) if (Math.abs(y - H / 2) > 30) c.drawLine(0, y, W, y, lines);
+                c.drawLine(30, H / 2, W - 30, H / 2, margin);
                 break;
             case Ink.MM: {
                 float base = lines.getStrokeWidth();
-                for (int i = 0; i * 10 < Ink.W; i++) {
+                for (int i = 0; i * 10 < W; i++) {
                     lines.setStrokeWidth(base * (i % 10 == 0 ? 2.2f : i % 5 == 0 ? 1.4f : 0.6f));
-                    c.drawLine(i * 10, 0, i * 10, Ink.H, lines);
+                    c.drawLine(i * 10, 0, i * 10, H, lines);
                 }
-                for (int i = 0; i * 10 < Ink.H; i++) {
+                for (int i = 0; i * 10 < H; i++) {
                     lines.setStrokeWidth(base * (i % 10 == 0 ? 2.2f : i % 5 == 0 ? 1.4f : 0.6f));
-                    c.drawLine(0, i * 10, Ink.W, i * 10, lines);
+                    c.drawLine(0, i * 10, W, i * 10, lines);
                 }
                 lines.setStrokeWidth(base);
                 break;
             }
             case Ink.ISO: {
-                float step = 40, dx = (float) (Ink.H / Math.tan(Math.toRadians(30)));
-                for (float x = -dx; x < Ink.W + dx; x += step / (float) Math.sin(Math.toRadians(60))) {
-                    c.drawLine(x, 0, x + dx, Ink.H, lines);
-                    c.drawLine(x, Ink.H, x + dx, 0, lines);
+                float step = 40, dx = (float) (H / Math.tan(Math.toRadians(30)));
+                for (float x = -dx; x < W + dx; x += step / (float) Math.sin(Math.toRadians(60))) {
+                    c.drawLine(x, 0, x + dx, H, lines);
+                    c.drawLine(x, H, x + dx, 0, lines);
                 }
-                for (float x = 0; x < Ink.W; x += step / (float) Math.sin(Math.toRadians(60)) / 2) c.drawLine(x, 0, x, Ink.H, dots);
+                for (float x = 0; x < W; x += step / (float) Math.sin(Math.toRadians(60)) / 2) c.drawLine(x, 0, x, H, dots);
                 break;
             }
             case Ink.ENGINEERING: {
                 int old = lines.getColor();
                 lines.setColor(0x5522A06B);
-                for (float y = 140; y < Ink.H - 40; y += 25) c.drawLine(40, y, Ink.W - 40, y, lines);
-                for (float x = 40; x <= Ink.W - 40; x += 25) c.drawLine(x, 140, x, Ink.H - 50, lines);
+                for (float y = 140; y < H - 40; y += 25) c.drawLine(40, y, W - 40, y, lines);
+                for (float x = 40; x <= W - 40; x += 25) c.drawLine(x, 140, x, H - 50, lines);
                 lines.setColor(old);
-                c.drawRect(40, 40, Ink.W - 40, 120, lines);
-                c.drawLine(Ink.W * 0.55f, 40, Ink.W * 0.55f, 120, lines);
-                c.drawLine(Ink.W * 0.8f, 40, Ink.W * 0.8f, 120, lines);
+                c.drawRect(40, 40, W - 40, 120, lines);
+                c.drawLine(W * 0.55f, 40, W * 0.55f, 120, lines);
+                c.drawLine(W * 0.8f, 40, W * 0.8f, 120, lines);
                 break;
             }
             case Ink.HEX: {
                 float r = 30, h = r * (float) Math.sqrt(3);
                 android.graphics.Path hex = new android.graphics.Path();
                 int row = 0;
-                for (float y = 0; y < Ink.H + h; y += h / 2, row++) {
-                    for (float x = (row % 2) * r * 1.5f; x < Ink.W + 2 * r; x += r * 3) {
+                for (float y = 0; y < H + h; y += h / 2, row++) {
+                    for (float x = (row % 2) * r * 1.5f; x < W + 2 * r; x += r * 3) {
                         hex.reset();
                         for (int k = 0; k < 6; k++) {
                             double a = Math.PI / 3 * k;
@@ -263,17 +288,17 @@ final class PageRenderer {
                 break;
             }
             case Ink.WIDE:
-                for (float y = 100; y < Ink.H; y += 56) c.drawLine(0, y, Ink.W, y, lines);
-                c.drawLine(110, 0, 110, Ink.H, margin);
+                for (float y = 100; y < H; y += 56) c.drawLine(0, y, W, y, lines);
+                c.drawLine(110, 0, 110, H, margin);
                 break;
             case Ink.WEEK: {
                 String[] days = {"Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"};
-                float top = 60, rowH = (Ink.H - top - 40) / 7;
+                float top = 60, rowH = (H - top - 40) / 7;
                 android.graphics.Paint label = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                 label.setColor(lines.getColor() | 0xFF000000);
                 label.setAlpha(150);
                 label.setTextSize(22);
-                for (int i = 0; i <= 7; i++) c.drawLine(40, top + i * rowH, Ink.W - 40, top + i * rowH, i == 0 || i == 7 ? margin : lines);
+                for (int i = 0; i <= 7; i++) c.drawLine(40, top + i * rowH, W - 40, top + i * rowH, i == 0 || i == 7 ? margin : lines);
                 for (int i = 0; i < 7; i++) c.drawText(days[i], 50, top + i * rowH + 30, label);
                 break;
             }
@@ -285,10 +310,23 @@ final class PageRenderer {
                 }
                 break;
             case Ink.SEMILOG:
-                drawLogPaper(c, false);
+                drawLogPaper(c, false, true);
                 break;
+            case Ink.BODE_MAG:
+                drawBode(c, 80, 70, W - 40, H - 70, true, 5);
+                break;
+            case Ink.BODE_PHASE:
+                drawBode(c, 80, 70, W - 40, H - 70, false, 5);
+                break;
+            case Ink.BODE: {
+                // De pie: magnitud arriba y fase abajo, con las mismas décadas una sobre otra.
+                float mid = H / 2;
+                drawBode(c, 80, 70, W - 40, mid - 50, true, 4);
+                drawBode(c, 80, mid + 50, W - 40, H - 70, false, 4);
+                break;
+            }
             case Ink.LOGLOG:
-                drawLogPaper(c, true);
+                drawLogPaper(c, true, true);
                 break;
             case Ink.SMITH:
                 drawSmith(c);
@@ -297,10 +335,10 @@ final class PageRenderer {
                 drawPolar(c);
                 break;
             case Ink.HANDWRITING:
-                for (float y = 110; y + 60 < Ink.H; y += 100) {
-                    c.drawLine(40, y, Ink.W - 40, y, lines);
-                    c.drawLine(40, y + 60, Ink.W - 40, y + 60, margin);
-                    for (float x = 40; x < Ink.W - 40; x += 24) c.drawLine(x, y + 30, x + 10, y + 30, lines);
+                for (float y = 110; y + 60 < H; y += 100) {
+                    c.drawLine(40, y, W - 40, y, lines);
+                    c.drawLine(40, y + 60, W - 40, y + 60, margin);
+                    for (float x = 40; x < W - 40; x += 24) c.drawLine(x, y + 30, x + 10, y + 30, lines);
                 }
                 break;
         }
@@ -317,31 +355,47 @@ final class PageRenderer {
     }
 
     /** Papel logarítmico: el eje y en 4 décadas; con `both`, el x en 3 décadas. */
-    private void drawLogPaper(Canvas c, boolean both) {
-        float left = 70, right = Ink.W - 40, top = 60, bottom = Ink.H - 60;
+    /**
+     * Papel logarítmico. `logX`: décadas a lo ancho (3); `logY`: décadas a lo alto (4).
+     * Semilogarítmica: log arriba-abajo; horizontal (Bode): log a lo ancho; log-log: las dos.
+     * El eje lineal: 10 divisiones grandes de 5 cada una.
+     */
+    private void drawLogPaper(Canvas c, boolean logX, boolean logY) {
+        float left = 70, right = W - 40, top = 60, bottom = H - 60;
         float base = lines.getStrokeWidth();
-        int yDecades = 4, xDecades = 3;
-        float dh = (bottom - top) / yDecades;
         Paint t = label(15);
-        for (int d = 0; d < yDecades; d++) {
-            float y0 = bottom - d * dh;
-            for (int k = 1; k < 10; k++) {
-                float y = y0 - dh * (float) Math.log10(k);
-                lines.setStrokeWidth(base * (k == 1 ? 2.2f : k == 5 ? 1.3f : 0.8f));
-                c.drawLine(left, y, right, y, k == 1 ? margin : lines);
-                if (k == 1 || k == 2 || k == 3 || k == 5) c.drawText(String.valueOf(k), left - 18, y + 5, t);
-                if (k < 5) {
-                    // Medios: 1,5; 2,5; 3,5; 4,5 (más finos).
-                    float yh = y0 - dh * (float) Math.log10(k + 0.5);
-                    lines.setStrokeWidth(base * 0.45f);
-                    c.drawLine(left, yh, right, yh, lines);
+        if (logY) {
+            int yDecades = 4;
+            float dh = (bottom - top) / yDecades;
+            for (int d = 0; d < yDecades; d++) {
+                float y0 = bottom - d * dh;
+                for (int k = 1; k < 10; k++) {
+                    float y = y0 - dh * (float) Math.log10(k);
+                    lines.setStrokeWidth(base * (k == 1 ? 2.2f : k == 5 ? 1.3f : 0.8f));
+                    c.drawLine(left, y, right, y, k == 1 ? margin : lines);
+                    if (k == 1 || k == 2 || k == 3 || k == 5) c.drawText(String.valueOf(k), left - 18, y + 5, t);
+                    if (k < 5) {
+                        // Medios: 1,5; 2,5; 3,5; 4,5 (más finos).
+                        float yh = y0 - dh * (float) Math.log10(k + 0.5);
+                        lines.setStrokeWidth(base * 0.45f);
+                        c.drawLine(left, yh, right, yh, lines);
+                    }
                 }
             }
+            lines.setStrokeWidth(base * 2.2f);
+            c.drawLine(left, top, right, top, margin);
+            c.drawText("1", left - 18, top + 5, t);
+        } else {
+            int n = 50;
+            for (int i = 0; i <= n; i++) {
+                float y = bottom - (bottom - top) * i / n;
+                lines.setStrokeWidth(base * (i % 5 == 0 ? 1.6f : 0.6f));
+                c.drawLine(left, y, right, y, i % 10 == 0 ? margin : lines);
+                if (i % 5 == 0) c.drawText(String.valueOf(i / 5), left - 26, y + 5, t);
+            }
         }
-        lines.setStrokeWidth(base * 2.2f);
-        c.drawLine(left, top, right, top, margin);
-        c.drawText("1", left - 18, top + 5, t);
-        if (both) {
+        if (logX) {
+            int xDecades = 3;
             float dw = (right - left) / xDecades;
             for (int d = 0; d < xDecades; d++) {
                 float x0 = left + d * dw;
@@ -357,10 +411,10 @@ final class PageRenderer {
                     }
                 }
             }
+            lines.setStrokeWidth(base * 2.2f);
             c.drawLine(right, top, right, bottom, margin);
             c.drawText("1", right, bottom + 26, t);
         } else {
-            // x lineal: 10 divisiones grandes de 5 cada una.
             int n = 50;
             for (int i = 0; i <= n; i++) {
                 float x = left + (right - left) * i / n;
@@ -371,7 +425,49 @@ final class PageRenderer {
         }
         lines.setStrokeWidth(base);
         c.drawLine(left, top, left, bottom, margin);
-        if (!both) c.drawLine(right, top, right, bottom, margin);
+        c.drawLine(left, bottom, right, bottom, margin);
+    }
+
+    /**
+     * Una gráfica de Bode en la caja (left, top, right, bottom): a lo ancho la
+     * frecuencia en `decades` décadas (escala log); a lo alto, la magnitud en dB
+     * (`mag`, 8 divisiones con marcas cada 2 dB) o la fase en grados (de 180° a
+     * −180°, divisiones de 45° con marcas cada 15°).
+     */
+    private void drawBode(Canvas c, float left, float top, float right, float bottom, boolean mag, int decades) {
+        float base = lines.getStrokeWidth();
+        Paint t = label(15);
+        // Frecuencia: décadas en log, con las de 2, 3 y 5 más visibles.
+        float dw = (right - left) / decades;
+        for (int d = 0; d < decades; d++) {
+            float x0 = left + d * dw;
+            for (int k = 1; k < 10; k++) {
+                float x = x0 + dw * (float) Math.log10(k);
+                lines.setStrokeWidth(base * (k == 1 ? 2.2f : k == 5 ? 1.3f : 0.8f));
+                c.drawLine(x, top, x, bottom, k == 1 ? margin : lines);
+                if (k == 2 || k == 3 || k == 5) c.drawText(String.valueOf(k), x, bottom + 22, t);
+            }
+        }
+        lines.setStrokeWidth(base * 2.2f);
+        c.drawLine(right, top, right, bottom, margin);
+        // A lo alto: lineal.
+        int major = 8, minor = mag ? 5 : 3;
+        for (int i = 0; i <= major * minor; i++) {
+            float y = top + (bottom - top) * i / (major * minor);
+            boolean big = i % minor == 0;
+            lines.setStrokeWidth(base * (big ? 1.4f : 0.6f));
+            c.drawLine(left, y, right, y, big && (i == 0 || i == major * minor || (!mag && i == major * minor / 2)) ? margin : lines);
+            if (big) {
+                int step = i / minor;
+                String v = mag ? "" : String.valueOf(180 - 45 * step) + "°";
+                if (!v.isEmpty()) c.drawText(v, left - 36, y + 5, t);
+            }
+        }
+        lines.setStrokeWidth(base);
+        c.drawLine(left, top, left, bottom, margin);
+        Paint title = label(17);
+        c.drawText(mag ? "|H| (dB)" : "∠H (°)", left + 40, top - 18, title);
+        c.drawText("ω (rad/s) →", right - 60, top - 18, title);
     }
 
     private static final float[] SMITH_R = {0, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1, 1.2f, 1.4f, 1.6f, 1.8f, 2, 3, 4, 5, 10, 20};
@@ -391,7 +487,7 @@ final class PageRenderer {
      * hacia el generador. Debajo, rayas para los cálculos.
      */
     private void drawSmith(Canvas c) {
-        float cx = Ink.W / 2, cy = 500, R = 400;
+        float cx = W / 2, cy = 500, R = 400;
         float base = lines.getStrokeWidth();
         android.graphics.Path clip = new android.graphics.Path();
         clip.addCircle(cx, cy, R, android.graphics.Path.Direction.CW);
@@ -459,14 +555,14 @@ final class PageRenderer {
         c.drawText("Carta de Smith · z = Z / Z₀", 40, 40, title);
         title.setTextAlign(Paint.Align.RIGHT);
         title.setTextSize(15);
-        c.drawText("λ hacia el generador →", Ink.W - 40, 40, title);
-        for (float y = 1010; y < Ink.H - 30; y += 40) c.drawLine(40, y, Ink.W - 40, y, lines);
+        c.drawText("λ hacia el generador →", W - 40, 40, title);
+        for (float y = 1010; y < H - 30; y += 40) c.drawLine(40, y, W - 40, y, lines);
         lines.setStrokeWidth(base);
     }
 
     /** Polar: círculos cada décima y radios cada 15°, para diagramas de radiación y fasores. */
     private void drawPolar(Canvas c) {
-        float cx = Ink.W / 2, cy = 520, R = 440;
+        float cx = W / 2, cy = 520, R = 440;
         float base = lines.getStrokeWidth();
         for (int i = 1; i <= 10; i++) {
             lines.setStrokeWidth(base * (i % 5 == 0 ? 1.5f : 0.8f));
@@ -483,7 +579,7 @@ final class PageRenderer {
             if (deg % 30 == 0) c.drawText(deg + "°", cx + co * (R + 24), cy + si * (R + 24) + 5, t);
         }
         lines.setStrokeWidth(base);
-        for (float y = 1040; y < Ink.H - 30; y += 40) c.drawLine(40, y, Ink.W - 40, y, lines);
+        for (float y = 1040; y < H - 30; y += 40) c.drawLine(40, y, W - 40, y, lines);
     }
 
     private final Paint note = new Paint(Paint.ANTI_ALIAS_FLAG);

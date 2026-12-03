@@ -38,15 +38,38 @@ final class BarSettings {
     /** Lo que deja a la vista el estilo «Mínima». */
     private static final Set<String> ESSENTIAL = new HashSet<>(Arrays.asList("pen", "highlighter", "eraser", "lasso", "undo", "redo"));
 
-    /** Los botones que se pueden esconder, en el orden de la barra («|» separa grupos). */
-    static final String[] KEYS = {"pen", "highlighter", "eraser", "lasso", "shapes", "ruler", "text", "note", "neuron", "tape", "laser", "|",
-        "undo", "redo", "|", "prev", "next", "add", "pages", "template", "insert", "fit", "export", "present", "dark", "|", "finger"};
-    static final String[] LABELS = {"Pluma", "Resaltador", "Goma", "Lazo", "Figuras", "Regla y escuadra", "Texto", "Notas", "Lápiz neurona",
-        "Cinta", "Puntero láser", "", "Deshacer", "Rehacer", "", "Página anterior", "Página siguiente", "Página nueva", "Páginas",
-        "Plantilla de la hoja", "Insertar foto o PDF", "Ver la página entera", "Exportar", "Presentar", "Hoja oscura", "", "Dibujar con el dedo"};
-    static final int[] ICONS = {IconView.PEN, IconView.HIGHLIGHTER, IconView.ERASER, IconView.LASSO, IconView.SHAPES, IconView.RULER, IconView.TEXT,
-        IconView.NOTE, IconView.NEURON, IconView.TAPE, IconView.LASER, 0, IconView.UNDO, IconView.REDO, 0, IconView.PREV, IconView.NEXT,
-        IconView.PLUS, IconView.PAGES, IconView.PAGE, IconView.IMAGE, IconView.FIT, IconView.EXPORT, IconView.PLAY, IconView.MOON, 0, IconView.HAND};
+    /**
+     * Los botones que se pueden esconder, en el orden de la barra («|» separa grupos):
+     * deshacer junto a «‹» · escribir · añadir · clase · páginas · compartir · vista.
+     */
+    static final String[] KEYS = {"undo", "redo", "|",
+        "pen", "highlighter", "eraser", "lasso", "|",
+        "shapes", "ruler", "text", "note", "insert", "|",
+        "laser", "tape", "neuron", "|",
+        "prev", "next", "add", "pages", "|",
+        "read", "book", "side", "export", "|",
+        "template", "fit", "present", "finger", "|",
+        "dark"};
+    static final String[] LABELS = {"Deshacer", "Rehacer", "",
+        "Pluma", "Resaltador", "Goma", "Lazo", "",
+        "Figuras", "Regla y escuadra", "Texto", "Notas", "Insertar foto o PDF", "",
+        "Puntero láser", "Cinta", "Lápiz neurona", "",
+        "Página anterior", "Página siguiente", "Página nueva", "Páginas", "",
+        "Leer en voz alta", "Modo libro", "Libro al lado", "Compartir o exportar", "",
+        "Plantilla de la hoja", "Ver la página entera", "Presentar", "Dibujar con el dedo", "",
+        "Hoja oscura"};
+    static final int[] ICONS = {IconView.UNDO, IconView.REDO, 0,
+        IconView.PEN, IconView.HIGHLIGHTER, IconView.ERASER, IconView.LASSO, 0,
+        IconView.SHAPES, IconView.RULER, IconView.TEXT, IconView.NOTE, IconView.IMAGE, 0,
+        IconView.LASER, IconView.TAPE, IconView.NEURON, 0,
+        IconView.PREV, IconView.NEXT, IconView.PLUS, IconView.PAGES, 0,
+        IconView.SPEAKER, IconView.BOOK, IconView.BOOK_SIDE, IconView.EXPORT, 0,
+        IconView.PAGE, IconView.FIT, IconView.PLAY, IconView.HAND, 0,
+        IconView.MOON};
+    /** Tras este botón van los colores cuando están «En barra»: junto a las herramientas de escribir. */
+    static final String COLORS_AFTER = "lasso";
+    /** Lo que se usa poco por sesión: de entrada va a «⋯» (se puede volver a poner en Personalizar). */
+    private static final String DEFAULT_HIDDEN = "template,fit,present,finger";
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -101,6 +124,13 @@ final class BarSettings {
         return prefs(c).getBoolean(COMPACT, true);
     }
 
+    /** Cómo se eligen los componentes de circuito: la barra de abajo (por defecto) o la rueda al tocar la hoja. */
+    static final String CIRCUIT_PICKER = "circuitPicker", PICK_WHEEL = "wheel", PICK_BAR = "bar";
+
+    static boolean circuitWheel(Context c) {
+        return PICK_WHEEL.equals(prefs(c).getString(CIRCUIT_PICKER, PICK_BAR));
+    }
+
     static int shape(Context c) {
         return Math.max(0, Math.min(2, prefs(c).getInt(SHAPE, 0)));
     }
@@ -110,9 +140,31 @@ final class BarSettings {
         return prefs(c).getInt(COLOR, 0);
     }
 
+    /**
+     * Una vez, al llegar el orden nuevo de la barra: lo poco usado pasa a «⋯» también
+     * para quien ya había elegido botones antes. Lo que elija después se respeta.
+     */
+    static void migrate(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.getBoolean("barOrder3", false)) {
+            // La luna (hoja oscura) vuelve a la vista, al final, junto a «⋯».
+            HashSet<String> h = new HashSet<>(hidden(c));
+            h.remove("dark");
+            p.edit().putBoolean("barOrder3", true).putString(HIDDEN, String.join(",", h)).apply();
+        }
+        if (p.getBoolean("barOrder2", false)) return;
+        SharedPreferences.Editor e = p.edit().putBoolean("barOrder2", true);
+        if (p.contains(HIDDEN)) {
+            HashSet<String> h = new HashSet<>(hidden(c));
+            h.addAll(Arrays.asList(DEFAULT_HIDDEN.split(",")));
+            e.putString(HIDDEN, String.join(",", h));
+        }
+        e.apply();
+    }
+
     /** Lo que el usuario mandó a «⋯». */
     static Set<String> hidden(Context c) {
-        String s = prefs(c).getString(HIDDEN, "");
+        String s = prefs(c).getString(HIDDEN, DEFAULT_HIDDEN);
         HashSet<String> out = new HashSet<>();
         for (String k : s.split(",")) if (!k.isEmpty()) out.add(k);
         return out;
@@ -183,16 +235,10 @@ final class BarSettings {
     /** Personalizar → Formato de cuaderno: la hoja con que nacen los nuevos. */
     static void paperMenu(Activity a, OptionDock dock) {
         String cur = paper(a);
-        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        for (int i = 0; i < PageActivity.BACKGROUNDS.length; i++) {
-            String bg = PageActivity.BACKGROUNDS[i];
-            String name = PageActivity.BACKGROUND_NAMES[i];
-            tiles.add(new OptionDock.Tile(new PageActivity.TemplateSample(a, bg), name, bg.equals(cur), () -> {
-                prefs(a).edit().putString(PAPER, bg).apply();
-                applyPaper(a);
-                Ui.toast(a, "Los cuadernos nuevos empiezan con hoja «" + name + "»");
-            }));
-        }
-        dock.tiles("Formato de los cuadernos nuevos", tiles);
+        PageActivity.pickBackground(a, dock, "Formato de los cuadernos nuevos", cur, bg -> {
+            prefs(a).edit().putString(PAPER, bg).apply();
+            applyPaper(a);
+            Ui.toast(a, "Los cuadernos nuevos empiezan con hoja «" + PageActivity.backgroundName(bg) + "»");
+        });
     }
 }

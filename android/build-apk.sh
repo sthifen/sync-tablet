@@ -73,7 +73,7 @@ fi
 echo "→ recursos"
 "$BT/aapt2" compile --dir "$HERE/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$ANDROID_JAR" \
-  --manifest "$MANIFEST" \
+  --manifest "$MANIFEST" -A "$HERE/assets" \
   --java "$OUT/gen" --min-sdk-version $MIN_SDK --target-sdk-version 36 \
   --version-code "$VERSION_CODE" --version-name "$VERSION" "${PRUEBA[@]}" "$OUT/res.zip"
 

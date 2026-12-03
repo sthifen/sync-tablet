@@ -25,6 +25,8 @@ final class ShapeTools {
     private static final int FIRST_EXTRA = VAR_RESISTOR, LAST_EXTRA = CRYSTAL;
     /** Cable en escuadra: de una punta a la otra en «L» (primero por el lado más largo). */
     static final int ELBOW = 46;
+    /** Impedancia genérica (Z1, Z2…): una caja, el valor puede ser complejo (3 + j4 Ω, 5∠53° Ω). */
+    static final int IMPEDANCE = 47;
 
     /** La esquina de un cable en escuadra. */
     static float[] elbowCorner(float x0, float y0, float x1, float y1) {
@@ -33,7 +35,7 @@ final class ShapeTools {
 
     /** Un componente de circuito (no una figura de dibujo). */
     static boolean isComponentKind(int kind) {
-        return (kind >= RESISTOR && kind <= BUFFER) || (kind >= FIRST_EXTRA && kind <= LAST_EXTRA);
+        return (kind >= RESISTOR && kind <= BUFFER) || (kind >= FIRST_EXTRA && kind <= LAST_EXTRA) || kind == IMPEDANCE;
     }
 
     static boolean isGate(int kind) {
@@ -72,6 +74,7 @@ final class ShapeTools {
             case AMMETER: return "AM";
             case MOTOR: return "M";
             case CRYSTAL: return "Y";
+            case IMPEDANCE: return "Z";
             default: return "";
         }
     }
@@ -90,7 +93,7 @@ final class ShapeTools {
             "resistor", "capacitor", "inductor", "voltage", "current", "ac", "diode", "ground", "switch",
             "npn", "pnp", "nmos", "pmos", "opamp", "and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "brace", "bracket",
             "var-resistor", "polar-capacitor", "led", "zener", "battery", "lamp", "fuse", "voltmeter", "ammeter", "motor",
-            "dep-voltage", "dep-current", "push-button", "crystal", "elbow"};
+            "dep-voltage", "dep-current", "push-button", "crystal", "elbow", "impedance"};
 
     /**
      * Lo que hace editable a una figura: de qué tipo es, sus dos puntos y su giro
@@ -537,6 +540,13 @@ final class ShapeTools {
                 p.up().to(mid + 1.5f * g, 0).to(len, 0);
                 float s = plate * 0.2f, px = mid + 1.5f * g + plate * 0.4f, py = -plate * 0.8f;
                 p.up().to(px - s, py).to(px + s, py).up().to(px, py - s).to(px, py + s);
+                break;
+            }
+            case IMPEDANCE: {
+                // Caja rectangular (símbolo IEC de impedancia), más alta que la del fusible.
+                float half = Math.min(len * 0.3f, 40), h = Math.min(15, len * 0.13f);
+                p.to(0, 0).to(mid - half, 0).to(mid - half, -h).to(mid + half, -h).to(mid + half, h).to(mid - half, h).to(mid - half, 0);
+                p.up().to(mid + half, 0).to(len, 0);
                 break;
             }
             case FUSE: {

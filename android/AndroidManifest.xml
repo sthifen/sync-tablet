@@ -45,6 +45,27 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="synctablet" android:host="doc" />
             </intent-filter>
+            <!-- Cuadernos compartidos en el formato de la app («.synctablet»). WhatsApp y otros
+                 los mandan como octet-stream y sin extensión en la dirección: la app revisa
+                 el contenido y, si no es un cuaderno, lo dice sin importar nada. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.synctablet" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.synctablet" />
+                <data android:pathPattern=".*\\..*\\.synctablet" />
+            </intent-filter>
         </activity>
 
         <service

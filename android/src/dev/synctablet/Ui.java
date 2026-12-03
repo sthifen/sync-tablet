@@ -95,9 +95,17 @@ final class Ui {
         applyFullscreen(a);
     }
 
-    @SuppressWarnings("deprecation")
     static void applyFullscreen(android.app.Activity a) {
-        boolean on = fullscreen(a);
+        applyFullscreen(a, fullscreen(a));
+    }
+
+    /** Pantalla completa por un rato (el modo libro), sin cambiar lo elegido en Personalizar. */
+    static void immersive(android.app.Activity a, boolean on) {
+        applyFullscreen(a, on || fullscreen(a));
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void applyFullscreen(android.app.Activity a, boolean on) {
         android.view.View decor = a.getWindow().getDecorView();
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController ic = a.getWindow().getInsetsController();

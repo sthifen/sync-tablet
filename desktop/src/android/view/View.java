@@ -80,6 +80,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public interface OnApplyWindowInsetsListener { WindowInsets onApplyWindowInsets(View v, WindowInsets insets); }
     public interface OnScrollChangeListener { void onScrollChange(View v, int x, int y, int ox, int oy); }
     public interface OnSystemUiVisibilityChangeListener { void onSystemUiVisibilityChange(int visibility); }
+    public static final int DRAG_FLAG_OPAQUE = 1 << 9;
     public interface OnDragListener { boolean onDrag(View v, DragEvent e); }
     public interface OnContextClickListener { boolean onContextClick(View v); }
     public interface OnCreateContextMenuListener { void onCreateContextMenu(ContextMenu menu, View v, ContextMenu.ContextMenuInfo info); }

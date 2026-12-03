@@ -70,6 +70,9 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     private LinearLayout sidebar, noteList, nbList, folderList, pageBox;
     /** Se ve la papelera en vez de Inicio. */
     private boolean trashView;
+    /** «Notas» de la barra lateral: todas las notas juntas. */
+    private boolean notesView;
+    private Object notesBack;
     private Object trashBack;
     private View edge, connDot;
     private TextView connText, crumb, saveState;
@@ -125,6 +128,16 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         // Al abrir la app se busca siempre (al girar la pantalla no).
         if (saved == null) checkUpdate(false);
         if (saved == null) pairLink(getIntent().getData());
+        if (saved == null) openFileIntent(getIntent());
+    }
+
+    /** Tocar un «.synctablet» (en WhatsApp, Archivos, Drive…) abre la app con él: se importa. */
+    private void openFileIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) return;
+        String scheme = intent.getData().getScheme();
+        // Sólo se registra para cuadernos (y para «octet-stream», como los manda WhatsApp): si no
+        // es uno, importNotebookFile lo dice sin tocar nada.
+        if ("content".equals(scheme) || "file".equals(scheme)) importNotebookFile(intent.getData());
     }
 
     @Override
@@ -132,6 +145,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         super.onNewIntent(intent);
         if (Updater.DONE.equals(intent.getAction())) installStatus(intent);
         pairLink(intent.getData());
+        openFileIntent(intent);
     }
 
     @Override
@@ -225,6 +239,8 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
                 android.graphics.Insets s = in.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
                 v.setPadding(s.left, s.top, s.right, s.bottom);
                 dock.setInsets(in.getInsets(android.view.WindowInsets.Type.systemBars()).bottom, in.getInsets(android.view.WindowInsets.Type.ime()).bottom);
+                fmtBottom = Math.max(in.getInsets(android.view.WindowInsets.Type.systemBars()).bottom, in.getInsets(android.view.WindowInsets.Type.ime()).bottom);
+                placeFormatBar();
             } else {
                 // Antes de Android 11 la ventana ya se encoge con el teclado.
                 v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
@@ -245,6 +261,30 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-2, t.dp(60), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         plp.bottomMargin = t.dp(26);
         frame.addView(pickBar, plp);
+        fmtBar = buildFormatBar();
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        frame.addView(fmtBar, flp);
+        fmtBar.setVisibility(View.GONE);
+        placeFormatBar();
+        frame.setOnDragListener(this::dragAnywhere);
+        // Mientras arrastras algo que está en una carpeta, arriba sale dónde soltarlo para sacarlo.
+        dragOut = row();
+        dragOut.setPadding(t.dp(10), t.dp(10), t.dp(22), t.dp(10));
+        dragOut.setElevation(t.px(14));
+        dragOutIcon = new FrameLayout(this);
+        dragOutIcon.addView(icon(IconView.FOLDER, t.accent, ""), new FrameLayout.LayoutParams(t.dp(22), t.dp(22), Gravity.CENTER));
+        dragOut.addView(dragOutIcon, new LinearLayout.LayoutParams(t.dp(40), t.dp(40)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(t.dp(12), 0, 0, 0);
+        dragOutTitle = text("", 15, t.text, t.medium);
+        dragOutSub = text("", 12, t.faint, t.regular);
+        words.addView(dragOutTitle);
+        words.addView(dragOutSub);
+        dragOut.addView(words);
+        dragOutLook(false);
+        dragOut.setVisibility(View.GONE);
+        frame.addView(dragOut, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         dock = new OptionDock(this, frame, null, t.dark ? 0xF7262626 : 0xF7FFFFFF, t.dark);
         setContentView(frame);
         applyLooks();
@@ -272,14 +312,41 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         brand.addView(close, new LinearLayout.LayoutParams(t.dp(40), t.dp(40)));
         sidebar.addView(brand, new LinearLayout.LayoutParams(-1, t.dp(50)));
 
-        sidebar.addView(navItem(IconView.SEARCH, "Buscar", v -> openSearch()));
-        sidebar.addView(navItem(IconView.HOME, "Inicio", v -> goTo(null)));
-        sidebar.addView(navItem(IconView.PLUS, "Crear", v -> createMenu()));
+        // Arriba, las dos acciones: buscar (con pinta de campo) y crear (un solo botón destacado).
+        LinearLayout search = row();
+        search.setPadding(t.dp(10), 0, t.dp(10), 0);
+        GradientDrawable sbg = rounded(t.card, 10);
+        sbg.setStroke(Math.max(1, t.dp(1)), t.line);
+        search.setBackground(new RippleDrawable(ColorStateList.valueOf(t.hover | 0x22000000), sbg, null));
+        search.addView(icon(IconView.SEARCH, t.faint, ""), new LinearLayout.LayoutParams(t.dp(22), t.dp(22)));
+        TextView sh = text("Buscar…", 14, t.faint, t.regular);
+        sh.setPadding(t.dp(8), 0, 0, 0);
+        search.addView(sh);
+        search.setClickable(true);
+        search.setContentDescription("Buscar");
+        search.setOnClickListener(v -> openSearch());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, t.dp(38));
+        slp.setMargins(t.dp(6), t.dp(4), t.dp(6), t.dp(6));
+        sidebar.addView(search, slp);
+        TextView create = text("＋  Crear", 15, 0xFF0F766E, t.bold);
+        create.setGravity(Gravity.CENTER);
+        create.setBackground(new RippleDrawable(ColorStateList.valueOf(0x330F766E), rounded(t.dark ? 0xFF134E4A : 0xFFE6F4F1, 10), null));
+        if (t.dark) create.setTextColor(0xFF99F6E4);
+        create.setClickable(true);
+        create.setContentDescription("Crear");
+        create.setOnClickListener(v -> createMenu());
+        LinearLayout.LayoutParams crp = new LinearLayout.LayoutParams(-1, t.dp(40));
+        crp.setMargins(t.dp(6), 0, t.dp(6), t.dp(8));
+        sidebar.addView(create, crp);
+        // Los lugares de la app.
+        View home = navItem(IconView.HOME, "Inicio", v -> goTo(null));
+        // Soltar aquí lo saca de su carpeta.
+        dropTarget(home, "");
+        sidebar.addView(home);
+        sidebar.addView(navItem(IconView.TEXT, "Notas", v -> openAllNotes()));
         sidebar.addView(navItem(IconView.WIFI, "Compartidos", v -> showSharedList()));
         sidebar.addView(navItem(IconView.NEURON, "Mapa de ideas", v -> startActivityForResult(new Intent(this, GraphActivity.class), OPEN_GRAPH)));
         sidebar.addView(navItem(IconView.SLIDERS, "Organizar materias", v -> organize()));
-        sidebar.addView(navItem(IconView.WAND, "Personalizar", v -> personalize()));
-        sidebar.addView(navItem(IconView.TRASH, "Papelera", v -> openTrash()));
 
         ScrollView sv = new ScrollView(this);
         LinearLayout lists = new LinearLayout(this);
@@ -303,6 +370,15 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         View line = new View(this);
         line.setBackgroundColor(t.line);
         sidebar.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, t.dp(1))));
+        // Abajo y discretos: Papelera y Personalizar, uno al lado del otro.
+        LinearLayout extras = row();
+        View trash = footItem(IconView.TRASH, "Papelera", v -> openTrash());
+        View looks = footItem(IconView.WAND, "Personalizar", v -> personalize());
+        extras.addView(trash, new LinearLayout.LayoutParams(0, t.dp(40), 1));
+        extras.addView(looks, new LinearLayout.LayoutParams(0, t.dp(40), 1));
+        LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(-1, -2);
+        xlp.topMargin = t.dp(4);
+        sidebar.addView(extras, xlp);
         // Un botón de verdad para conectar: en el PC enseña el QR; en la tablet, lo escanea.
         TextView connect = text(Updater.DESKTOP ? "📱  Conectar un aparato" : "📷  Conectar con el PC", 15, 0xFFFFFFFF, t.medium);
         connect.setGravity(Gravity.CENTER);
@@ -312,7 +388,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         connect.setFocusable(true);
         connect.setOnClickListener(v -> askWifi());
         LinearLayout.LayoutParams cbp = new LinearLayout.LayoutParams(-1, -2);
-        cbp.setMargins(t.dp(12), t.dp(12), t.dp(12), 0);
+        cbp.setMargins(t.dp(12), t.dp(6), t.dp(12), 0);
         sidebar.addView(connect, cbp);
         LinearLayout conn = row();
         conn.setPadding(t.dp(12), t.dp(14), t.dp(10), t.dp(16));
@@ -329,6 +405,24 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         sidebar.addView(conn, new LinearLayout.LayoutParams(-1, -2));
         paintConn();
         return sidebar;
+    }
+
+    /** Botón pequeño del pie de la barra lateral (dos por fila). */
+    private View footItem(int ic, String label, View.OnClickListener l) {
+        LinearLayout r = row();
+        r.setGravity(Gravity.CENTER);
+        r.setPadding(t.dp(4), 0, t.dp(4), 0);
+        r.setBackground(pressable(false));
+        r.addView(icon(ic, t.icon, ""), new LinearLayout.LayoutParams(t.dp(20), t.dp(20)));
+        TextView tv = text(label, 13, t.muted, t.medium);
+        tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = t.dp(6);
+        r.addView(tv, lp);
+        r.setOnClickListener(l);
+        r.setContentDescription(label);
+        return r;
     }
 
     private View navItem(int ic, String label, View.OnClickListener l) {
@@ -379,6 +473,13 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         more.setOnClickListener(this::moreMenu);
         top.addView(more, new LinearLayout.LayoutParams(t.dp(44), t.dp(44)));
         col.addView(top, new LinearLayout.LayoutParams(-1, t.dp(52)));
+        tabsScroll = new android.widget.HorizontalScrollView(this);
+        tabsScroll.setHorizontalScrollBarEnabled(false);
+        tabsRow = row();
+        tabsRow.setPadding(t.dp(10), 0, t.dp(10), t.dp(6));
+        tabsScroll.addView(tabsRow);
+        tabsScroll.setVisibility(View.GONE);
+        col.addView(tabsScroll, new LinearLayout.LayoutParams(-1, -2));
 
         scroller = new ScrollView(this);
         scroller.setFillViewport(true);
@@ -445,6 +546,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     // ---------------------------------------------------------------- barra lateral
 
     private void renderSidebar() {
+        renderTabs();
         noteList.removeAllViews();
         HashMap<String, String> placed = noteFolders();
         int loose = 0;
@@ -513,7 +615,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         r.addView(sideTitle((n.favorite ? "★ " : "") + n.title, false), new LinearLayout.LayoutParams(0, -2, 1));
         r.addView(text(String.valueOf(n.pages.size()), 12, t.faint, t.regular));
         r.setOnClickListener(v -> openNotebook(n, null));
-        r.setOnLongClickListener(v -> { notebookMenu(n); return true; });
+        r.setOnLongClickListener(v -> startDrag(v, "nb:" + n.id, () -> notebookMenu(n)));
         return r;
     }
 
@@ -539,7 +641,8 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         r.addView(add, new LinearLayout.LayoutParams(t.dp(30), t.dp(30)));
         r.setContentDescription("Carpeta " + folder);
         r.setOnClickListener(v -> { flushSave(); setFolderView(folder); showHome(); });
-        r.setOnLongClickListener(v -> { folderMenu(folder); return true; });
+        r.setOnLongClickListener(v -> startDrag(v, "folder:" + folder, () -> folderMenu(folder)));
+        dropTarget(r, folder);
         return r;
     }
 
@@ -638,6 +741,10 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             showTrash();
             return;
         }
+        if (notesView) {
+            showAllNotes();
+            return;
+        }
         if (folderView != null && !folders().contains(folderView)) setFolderView(null);
         if (folderView != null) {
             showFolder();
@@ -650,11 +757,16 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         editor = null;
         prefs.edit().remove("last").apply();
         pageBox.removeAllViews();
-        crumb.setText("🏠  Inicio");
+        crumb.setText("Inicio");
         saveState.setText("");
 
-        TextView ic = text("🏠", 58, t.text, t.regular);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-2, -2);
+        // El logo de la app, no un emoji.
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(R.drawable.ic_launcher);
+        ic.setBackground(rounded(0xFF0F766E, 18));
+        ic.setClipToOutline(true);
+        ic.setElevation(t.dp(4));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(t.dp(72), t.dp(72));
         ilp.topMargin = -t.dp(40);
         pageBox.addView(ic, ilp);
         TextView title = text("Inicio", 36, t.text, t.bold);
@@ -664,14 +776,32 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         pageBox.addView(text((nn == 1 ? "1 nota" : nn + " notas") + " · " + (nb == 1 ? "1 cuaderno" : nb + " cuadernos"), 15, t.faint, t.regular));
         pageBox.addView(homeActions());
 
+        // Notas recientes: una sola franja de tarjetas pequeñas que se desliza; no tapa los cuadernos.
         sectionTitle("Notas recientes");
         ArrayList<JSONObject> recent = sortedNotes();
-        for (int i = 0; i < Math.min(5, recent.size()); i++) pageBox.addView(noteRow(recent.get(i)));
-        TextView add = text("+  Nueva nota", 15, t.faint, t.regular);
-        add.setPadding(t.dp(8), t.dp(12), 0, t.dp(12));
-        add.setBackground(pressable(false));
+        LinearLayout strip = row();
+        strip.setPadding(0, t.dp(10), 0, t.dp(2));
+        for (int i = 0; i < Math.min(8, recent.size()); i++) {
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(t.dp(210), t.dp(62));
+            clp.rightMargin = t.dp(8);
+            strip.addView(recentNote(recent.get(i)), clp);
+        }
+        TextView add = text("＋  Nueva nota", 14, t.muted, t.medium);
+        add.setGravity(Gravity.CENTER);
+        GradientDrawable abg = rounded(0, 12);
+        abg.setStroke(Math.max(1, t.dp(1)), t.line);
+        add.setBackground(new RippleDrawable(ColorStateList.valueOf(t.hover | 0x22000000), abg, null));
+        add.setPadding(t.dp(16), 0, t.dp(16), 0);
         add.setOnClickListener(v -> newNote());
-        pageBox.addView(add, new LinearLayout.LayoutParams(-1, -2));
+        strip.addView(add, new LinearLayout.LayoutParams(-2, t.dp(62)));
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setClipToPadding(false);
+        hs.addView(strip);
+        hs.setFocusable(false);
+        strip.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        pageBox.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+        hs.post(() -> hs.scrollTo(0, 0));
 
         sectionTitle("Cuadernos");
         gallery();
@@ -690,7 +820,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         prefs.edit().remove("last").apply();
         pageBox.removeAllViews();
         pageBox.setTag(folderView);
-        crumb.setText("🏠  Inicio  ›  " + folderView.replace("/", "  ›  "));
+        crumb.setText("Inicio  ›  " + folderView.replace("/", "  ›  "));
         saveState.setText("");
 
         View ic = new FolderArt(this, folderColor(folderView));
@@ -738,41 +868,41 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         pageBox.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, t.dp(1))));
     }
 
-    private View noteRow(JSONObject n) {
+    /** Una nota reciente en pequeño: icono, título y cuándo (para la franja de Inicio). */
+    private View recentNote(JSONObject n) {
         LinearLayout r = row();
-        r.setPadding(t.dp(8), t.dp(10), t.dp(8), t.dp(10));
-        r.setBackground(pressable(false));
+        r.setPadding(t.dp(10), 0, t.dp(10), 0);
+        GradientDrawable bg = rounded(t.card, 12);
+        bg.setStroke(Math.max(1, t.dp(1)), t.line);
+        r.setBackground(new RippleDrawable(ColorStateList.valueOf(t.hover | 0x22000000), bg, null));
         String ic = n.optString("icon");
-        r.addView(text(ic.isEmpty() ? "📄" : ic, 20, t.text, t.regular), new LinearLayout.LayoutParams(t.dp(34), -2));
+        r.addView(text(ic.isEmpty() ? "📄" : ic, 18, t.text, t.regular), new LinearLayout.LayoutParams(t.dp(28), -2));
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
         String title = n.optString("title");
-        TextView name = text(title.isEmpty() ? "Sin título" : title, 16, title.isEmpty() ? t.faint : t.text, t.medium);
+        TextView name = text(title.isEmpty() ? "Sin título" : title, 14, title.isEmpty() ? t.faint : t.text, t.medium);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         txt.addView(name);
-        String body = Notes.text(n);
-        if (!body.isEmpty()) {
-            TextView snip = text(body, 13, t.faint, t.regular);
-            snip.setSingleLine(true);
-            snip.setEllipsize(TextUtils.TruncateAt.END);
-            snip.setPadding(0, t.dp(4), 0, 0);
-            txt.addView(snip);
-        }
-        r.addView(txt, new LinearLayout.LayoutParams(0, -2, 1));
         String when = n.optLong("updated") > 0
                 ? DateUtils.getRelativeTimeSpanString(n.optLong("updated"), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() : "";
         if (n.optBoolean("dirty") && !online) when = "Se subirá al conectar";
-        r.addView(text(when, 12, t.faint, t.regular));
+        if (!when.isEmpty()) {
+            TextView w = text(when, 12, t.faint, t.regular);
+            w.setSingleLine(true);
+            w.setEllipsize(TextUtils.TruncateAt.END);
+            txt.addView(w);
+        }
+        r.addView(txt, new LinearLayout.LayoutParams(0, -2, 1));
         String id = n.optString("id");
         if (selecting) {
             boolean on = picked.contains("note:" + id);
-            r.addView(checkMark(on), 0, new LinearLayout.LayoutParams(t.dp(30), t.dp(30)));
+            r.addView(checkMark(on), 0, new LinearLayout.LayoutParams(t.dp(26), t.dp(26)));
             r.setOnClickListener(v -> togglePick("note:" + id));
             return r;
         }
         r.setOnClickListener(v -> openNote(id));
-        r.setOnLongClickListener(v -> { setSelecting(true); togglePick("note:" + id); return true; });
+        r.setOnLongClickListener(v -> startDrag(v, "note:" + id, () -> { setSelecting(true); togglePick("note:" + id); }));
         return r;
     }
 
@@ -840,7 +970,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             return wrap;
         }
         c.setOnClickListener(v -> openNote(id));
-        c.setOnLongClickListener(v -> { setSelecting(true); togglePick("note:" + id); return true; });
+        c.setOnLongClickListener(v -> startDrag(v, "note:" + id, () -> { setSelecting(true); togglePick("note:" + id); }));
         return c;
     }
 
@@ -888,7 +1018,8 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         info.addView(s);
         c.addView(info);
         c.setOnClickListener(v -> { setFolderView(folder); showHome(); });
-        c.setOnLongClickListener(v -> { folderMenu(folder); return true; });
+        c.setOnLongClickListener(v -> startDrag(v, "folder:" + folder, () -> folderMenu(folder)));
+        dropTarget(c, folder);
         c.setContentDescription("Carpeta " + folder);
         return c;
     }
@@ -977,7 +1108,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             c.setOnClickListener(v -> togglePick("nb:" + n.id));
         } else {
             c.setOnClickListener(v -> openNotebook(n, null));
-            c.setOnLongClickListener(v -> { notebookMenu(n); return true; });
+            c.setOnLongClickListener(v -> startDrag(v, "nb:" + n.id, () -> notebookMenu(n)));
         }
         c.setContentDescription("Cuaderno " + n.title);
         return c;
@@ -1016,9 +1147,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             int h = Math.round(w * Ink.H / Ink.W);
             Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bmp);
-            float k = w / Ink.W;
-            c.scale(k, k);
-            renderer.drawPage(c, copy, k, null, null);
+            renderer.drawFitted(c, copy, w, h);
             main.post(() -> {
                 thumbCache.put(key, bmp);
                 into.setImageBitmap(bmp);
@@ -1040,6 +1169,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         flushSave();
         JSONObject n = notes.note(id);
         if (n == null) { showHome(); return; }
+        addTab(id);
         noteId = id;
         prefs.edit().putString("last", id).apply();
         pageBox.removeAllViews();
@@ -1313,12 +1443,13 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     }
 
     private void exportDocx(android.net.Uri uri) {
-        String json = note == null ? null : note.toString();
-        if (json == null) return;
+        String html = note == null ? null : Rich.noteHtml(note);
+        if (html == null) return;
         new Thread(() -> {
             boolean ok = false;
             try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
-                byte[] docx = Native.noteToDocx(json);
+                // Con su formato (negrita, colores, resaltado…), como los documentos.
+                byte[] docx = Native.htmlToDocx(html);
                 if (docx != null && out != null) {
                     out.write(docx);
                     ok = true;
@@ -1413,6 +1544,544 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             tiles.add("✏️".equals(samples[i]) ? tile.stays() : tile);
         }
         dock.tiles("Bloque", tiles);
+    }
+
+    // ---------------------------------------------------------------- arrastrar a una carpeta
+
+    // Dejar presionado y arrastrar un cuaderno o una nota la lleva a la carpeta
+    // donde la sueltes (o a «Inicio» para sacarla). Si no se mueve, sale su menú.
+    private View dragFrom;
+    private Runnable dragMenu;
+    private boolean dragMoved, dragDropped;
+    private float dragX0 = Float.NaN, dragY0;
+
+    private LinearLayout dragOut;
+    private FrameLayout dragOutIcon;
+    private TextView dragOutTitle, dragOutSub;
+
+    /** La zona para sacar, normal o con algo encima (se llena del color de la app). */
+    private void dragOutLook(boolean over) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(t.px(18));
+        bg.setColor(over ? t.accent : (t.dark ? 0xF7262626 : 0xFAFFFFFF));
+        if (!over) bg.setStroke(Math.max(1, t.dp(1)), t.line);
+        dragOut.setBackground(bg);
+        GradientDrawable disc = new GradientDrawable();
+        disc.setShape(GradientDrawable.OVAL);
+        disc.setColor(over ? 0xFFFFFFFF : (t.accent & 0x00FFFFFF) | 0x1F000000);
+        dragOutIcon.setBackground(disc);
+        dragOutTitle.setTextColor(over ? 0xFFFFFFFF : t.text);
+        dragOutSub.setTextColor(over ? 0xCCFFFFFF : t.faint);
+    }
+
+    /** La carpeta de un documento, hoja, presentación o diagrama. */
+    private String fileFolder(String key) {
+        String id = key.substring(key.indexOf(':') + 1);
+        if (key.startsWith("sheet:")) {
+            SheetFiles.Doc d = SheetFiles.get(this, id);
+            return d == null ? "" : d.folder;
+        }
+        if (key.startsWith("deck:")) for (DeckActivity.Info d : DeckActivity.list(this)) if (d.id.equals(id)) return d.folder;
+        if (key.startsWith("doc:")) for (DocActivity.Info d : DocActivity.list(this)) if (d.id.equals(id)) return d.folder;
+        if (key.startsWith("flow:")) for (FlowActivity.Info d : FlowActivity.list(this)) if (d.id.equals(id)) return d.folder;
+        return "";
+    }
+
+    private static boolean isFile(String key) {
+        return key.startsWith("sheet:") || key.startsWith("deck:") || key.startsWith("doc:") || key.startsWith("flow:");
+    }
+
+    /** La imagen que sigue al dedo: la tarjeta más chica, con esquinas redondas. */
+    private final class SmallShadow extends View.DragShadowBuilder {
+        private final float k;
+
+        SmallShadow(View v) {
+            super(v);
+            k = Math.min(1f, t.dp(150) / (float) Math.max(1, v.getWidth()));
+        }
+
+        @Override
+        public void onProvideShadowMetrics(android.graphics.Point size, android.graphics.Point touch) {
+            View v = getView();
+            size.set(Math.max(1, Math.round(v.getWidth() * k)), Math.max(1, Math.round(v.getHeight() * k)));
+            // Cuelga bajo el dedo: lo que hay debajo (la carpeta, «Sacar de…») se sigue leyendo.
+            touch.set(size.x / 2, Math.min(size.y, t.dp(10)));
+        }
+
+        @Override
+        public void onDrawShadow(android.graphics.Canvas c) {
+            View v = getView();
+            android.graphics.Path clip = new android.graphics.Path();
+            clip.addRoundRect(new android.graphics.RectF(0, 0, c.getWidth(), c.getHeight()), t.px(12), t.px(12), android.graphics.Path.Direction.CW);
+            c.clipPath(clip);
+            c.scale(k, k);
+            v.draw(c);
+        }
+    }
+
+    /** La carpeta donde está ahora lo que se arrastra ("" = Inicio). */
+    private String folderOf(String key) {
+        if (key.startsWith("nb:")) {
+            Ink.Notebook n = store.notebook(key.substring(3));
+            return n == null ? "" : n.folder;
+        }
+        if (key.startsWith("note:")) return noteFolders().getOrDefault(key.substring(5), "");
+        if (key.startsWith("folder:")) return parentOf(key.substring(7));
+        if (isFile(key)) return fileFolder(key);
+        return "";
+    }
+
+    /** ¿Se puede soltar `key` en `folder`? No donde ya está, ni una carpeta dentro de sí misma. */
+    private boolean canDrop(String key, String folder) {
+        if (folderOf(key).equals(folder)) return false;
+        return !key.startsWith("folder:") || !inside(folder, key.substring(7));
+    }
+
+    private boolean startDrag(View v, String key, Runnable menu) {
+        String from = folderOf(key);
+        if (!from.isEmpty()) {
+            String up = parentOf(from);
+            dragOutTitle.setText("Sacar de «" + leaf(from) + "»");
+            dragOutSub.setText("Suéltalo aquí para llevarlo a " + (up.isEmpty() ? "Inicio" : "«" + leaf(up) + "»"));
+            dragOutLook(false);
+            // Centrada sobre la hoja (no sobre toda la pantalla), bajo la barra de arriba.
+            dragOut.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int[] at = new int[2], fr = new int[2];
+            mainCol.getLocationInWindow(at);
+            frame.getLocationInWindow(fr);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dragOut.getLayoutParams();
+            lp.leftMargin = at[0] - fr[0] + (mainCol.getWidth() - dragOut.getMeasuredWidth()) / 2;
+            lp.topMargin = at[1] - fr[1] + t.dp(64);
+            dragOut.setLayoutParams(lp);
+            dropTarget(dragOut, up);
+            // Visible antes de empezar, para que reciba el arrastre.
+            dragOut.setVisibility(View.VISIBLE);
+            dragOut.setAlpha(0f);
+            dragOut.setScaleX(0.92f);
+            dragOut.setScaleY(0.92f);
+            dragOut.setTranslationY(-t.dp(16));
+            dragOut.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0).setDuration(220)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        }
+        dragFrom = v;
+        dragMenu = menu;
+        dragMoved = false;
+        dragDropped = false;
+        dragX0 = Float.NaN;
+        boolean ok = v.startDragAndDrop(android.content.ClipData.newPlainText("synctablet", key), new SmallShadow(v), key, View.DRAG_FLAG_OPAQUE);
+        if (!ok) {
+            dragOut.setVisibility(View.GONE);
+            dragFrom = null;
+            dragMenu = null;
+            menu.run();
+            return true;
+        }
+        v.animate().alpha(0.35f).setDuration(120).start();
+        return true;
+    }
+
+    /** Toda la pantalla sigue el arrastre: sabe si el dedo se movió y cuándo termina. */
+    private boolean dragAnywhere(View v, android.view.DragEvent e) {
+        if (!(e.getLocalState() instanceof String)) return false;
+        switch (e.getAction()) {
+            case android.view.DragEvent.ACTION_DRAG_STARTED:
+                dragX0 = e.getX();
+                dragY0 = e.getY();
+                return true;
+            case android.view.DragEvent.ACTION_DRAG_LOCATION:
+                if (Float.isNaN(dragX0)) {
+                    dragX0 = e.getX();
+                    dragY0 = e.getY();
+                } else if (Math.hypot(e.getX() - dragX0, e.getY() - dragY0) > t.dp(24)) dragMoved = true;
+                return true;
+            case android.view.DragEvent.ACTION_DRAG_ENDED:
+                if (dragFrom != null) dragFrom.animate().alpha(1f).setDuration(150).start();
+                if (dragOut.getVisibility() == View.VISIBLE) {
+                    dragOut.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).translationY(-t.dp(10)).setDuration(180)
+                            .withEndAction(() -> dragOut.setVisibility(View.GONE)).start();
+                }
+                Runnable menu = dragMenu;
+                boolean showMenu = !dragMoved && !dragDropped && menu != null;
+                dragFrom = null;
+                dragMenu = null;
+                if (showMenu) main.post(menu);
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private static boolean movable(Object key) {
+        if (!(key instanceof String)) return false;
+        String k = (String) key;
+        return k.startsWith("nb:") || k.startsWith("note:") || k.startsWith("folder:") || isFile(k);
+    }
+
+    /** Una carpeta (o «Inicio», folder vacío) donde se puede soltar. */
+    private void dropTarget(View target, String folder) {
+        target.setOnDragListener((v, e) -> {
+            if (!movable(e.getLocalState())) return false;
+            String key = (String) e.getLocalState();
+            if (!canDrop(key, folder)) return false;
+            switch (e.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_ENTERED:
+                    dragMoved = true;
+                    if (v == dragOut) {
+                        dragOutLook(true);
+                        v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(140).start();
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                        return true;
+                    }
+                    GradientDrawable hi = new GradientDrawable();
+                    hi.setCornerRadius(t.px(12));
+                    hi.setColor((t.accent & 0x00FFFFFF) | 0x26000000);
+                    hi.setStroke(t.dp(2), t.accent);
+                    v.setForeground(hi);
+                    v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(120).start();
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_EXITED:
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                    if (v == dragOut) {
+                        if (e.getAction() == android.view.DragEvent.ACTION_DRAG_EXITED) {
+                            dragOutLook(false);
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                        }
+                        return true;
+                    }
+                    v.setForeground(null);
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                    return true;
+                case android.view.DragEvent.ACTION_DROP:
+                    dragDropped = true;
+                    if (v != dragOut) {
+                        v.setForeground(null);
+                        v.setScaleX(1f);
+                        v.setScaleY(1f);
+                    }
+                    main.post(() -> moveInto(key, folder));
+                    return true;
+                default:
+                    return true;
+            }
+        });
+    }
+
+    private void moveInto(String key, String folder) {
+        String where = folder.isEmpty() ? "Inicio" : "«" + leaf(folder) + "»";
+        if (!canDrop(key, folder)) return;
+        if (key.startsWith("folder:")) {
+            String from = key.substring(7), to = folder.isEmpty() ? leaf(from) : folder + "/" + leaf(from);
+            if (folders().contains(to)) {
+                Ui.toast(this, "Ya hay una carpeta «" + leaf(from) + "» en " + where);
+                return;
+            }
+            // Seguir viendo la misma carpeta (repath sube un nivel al terminar).
+            String keep = folderView;
+            boolean wasNote = noteId != null;
+            repath(from, to);
+            if (!wasNote) {
+                String now = keep == null ? null : inside(keep, from) ? to + keep.substring(from.length()) : keep;
+                setFolderView(now);
+                showHome();
+            }
+            Ui.toast(this, "«" + leaf(from) + "» ahora está en " + where);
+            return;
+        }
+        if (isFile(key)) {
+            String id = key.substring(key.indexOf(':') + 1);
+            if (key.startsWith("sheet:")) {
+                SheetFiles.Doc d = SheetFiles.get(this, id);
+                if (d == null) return;
+                d.folder = folder;
+                SheetFiles.update(this, d);
+            } else if (key.startsWith("deck:")) DeckActivity.setFolder(this, id, folder);
+            else if (key.startsWith("doc:")) DocActivity.setFolder(this, id, folder);
+            else FlowActivity.setFolder(this, id, folder);
+            renderSidebar();
+            if (noteId == null) showHome();
+            Ui.toast(this, "Movido a " + where);
+            return;
+        }
+        if (key.startsWith("nb:")) {
+            Ink.Notebook n = store.notebook(key.substring(3));
+            if (n == null || n.folder.equals(folder)) return;
+            n.folder = folder;
+            changed(n);
+            Ui.toast(this, "«" + n.title + "» ahora está en " + where);
+        } else if (key.startsWith("note:")) {
+            String id = key.substring(5);
+            HashMap<String, String> map = noteFolders();
+            if (folder.equals(map.getOrDefault(id, ""))) return;
+            if (folder.isEmpty()) map.remove(id);
+            else map.put(id, folder);
+            keepNoteFolders(map);
+            renderSidebar();
+            if (noteId == null) showHome();
+            Ui.toast(this, "Nota movida a " + where);
+        }
+    }
+
+    // ---------------------------------------------------------------- notas abiertas (pestañas)
+
+    private android.widget.HorizontalScrollView tabsScroll;
+    private LinearLayout tabsRow;
+
+    private ArrayList<String> tabs() {
+        ArrayList<String> out = new ArrayList<>();
+        for (String id : prefs.getString("openNotes", "").split(",")) if (!id.isEmpty() && notes.note(id) != null && !out.contains(id)) out.add(id);
+        return out;
+    }
+
+    private void saveTabs(ArrayList<String> list) {
+        prefs.edit().putString("openNotes", TextUtils.join(",", list)).apply();
+    }
+
+    /** Abrir una nota la deja en una pestaña, junto a la que estaba abierta. */
+    private void addTab(String id) {
+        ArrayList<String> list = tabs();
+        if (list.contains(id)) return;
+        int at = noteId == null ? -1 : list.indexOf(noteId);
+        list.add(at < 0 ? list.size() : at + 1, id);
+        // Como mucho 10: se cierra la que lleva más tiempo sin verse… la más lejana.
+        while (list.size() > 10) list.remove(list.get(0).equals(id) || list.get(0).equals(noteId) ? list.size() - 1 : 0);
+        saveTabs(list);
+    }
+
+    private void closeTab(String id) {
+        ArrayList<String> list = tabs();
+        int i = list.indexOf(id);
+        if (i < 0) return;
+        list.remove(i);
+        saveTabs(list);
+        if (id.equals(noteId)) {
+            if (list.isEmpty()) goTo(null);
+            else openNote(list.get(Math.min(i, list.size() - 1)));
+        } else renderTabs();
+    }
+
+    private void renderTabs() {
+        if (tabsRow == null) return;
+        ArrayList<String> list = tabs();
+        boolean show = noteId != null && list.size() >= 2;
+        tabsScroll.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        tabsRow.removeAllViews();
+        View current = null;
+        for (String id : list) {
+            JSONObject n = notes.note(id);
+            boolean on = id.equals(noteId);
+            String ic = n.optString("icon"), ti = n.optString("title").trim();
+            if (ti.isEmpty()) ti = "Sin título";
+            if (ti.length() > 22) ti = ti.substring(0, 21) + "…";
+            LinearLayout tab = row();
+            tab.setPadding(t.dp(12), 0, t.dp(4), 0);
+            tab.setBackground(rounded(on ? (t.dark ? 0xFF3A3A3A : 0xFFFFFFFF) : (t.dark ? 0x22FFFFFF : 0x0F000000), 10));
+            if (on) tab.setElevation(t.px(2));
+            TextView label = text((ic.isEmpty() ? "📄" : ic) + "  " + ti, 13, on ? t.text : t.muted, on ? t.medium : t.regular);
+            label.setSingleLine(true);
+            tab.addView(label);
+            TextView x = text("✕", 12, t.faint, t.regular);
+            x.setGravity(Gravity.CENTER);
+            x.setContentDescription("Cerrar la pestaña");
+            x.setOnClickListener(v -> closeTab(id));
+            tab.addView(x, new LinearLayout.LayoutParams(t.dp(30), t.dp(34)));
+            tab.setOnClickListener(v -> { if (!id.equals(noteId)) openNote(id); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, t.dp(36));
+            lp.rightMargin = t.dp(6);
+            tabsRow.addView(tab, lp);
+            if (on) current = tab;
+        }
+        TextView plus = text("＋", 16, t.muted, t.regular);
+        plus.setGravity(Gravity.CENTER);
+        plus.setContentDescription("Nueva nota");
+        plus.setBackground(pressable(false));
+        plus.setOnClickListener(v -> newNote());
+        tabsRow.addView(plus, new LinearLayout.LayoutParams(t.dp(36), t.dp(36)));
+        View cur = current;
+        if (cur != null) tabsScroll.post(() -> tabsScroll.requestChildRectangleOnScreen(tabsRow,
+                new android.graphics.Rect(cur.getLeft(), 0, cur.getRight(), cur.getHeight()), false));
+    }
+
+    // ---------------------------------------------------------------- barra de formato (como en Word)
+
+    private LinearLayout fmtBar, fmtMain, fmtPick;
+    private int fmtBottom;
+    private final Runnable fmtCursorLater = this::fmtShowCursor;
+    private final java.util.HashMap<String, TextView> fmtButtons = new java.util.HashMap<>();
+    private TextView fmtColor, fmtGlow;
+
+    /** Que la línea donde escribes quede a la vista, encima de la barra (y del teclado). */
+    private void fmtShowCursor() {
+        EditText et = editor == null ? null : editor.editing();
+        android.text.Layout l = et == null ? null : et.getLayout();
+        if (l == null || fmtBar.getVisibility() != View.VISIBLE) return;
+        int line = l.getLineForOffset(Math.max(0, et.getSelectionEnd()));
+        android.graphics.Rect r = new android.graphics.Rect(0, l.getLineTop(line), et.getWidth(), l.getLineBottom(line) + t.dp(16) + fmtBar.getHeight() + t.dp(14));
+        et.requestRectangleOnScreen(r, false);
+    }
+
+    private void placeFormatBar() {
+        if (fmtBar == null) return;
+        // Al salir el teclado, la línea donde escribes sube con él.
+        main.removeCallbacks(fmtCursorLater);
+        main.postDelayed(fmtCursorLater, 250);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fmtBar.getLayoutParams();
+        if (lp == null) return;
+        lp.bottomMargin = fmtBottom + t.dp(14);
+        fmtBar.setLayoutParams(lp);
+    }
+
+    private TextView fmtKey(String label, String key, int style, int flags) {
+        TextView b = text(label, 18, t.text, style == android.graphics.Typeface.BOLD ? t.bold : t.regular);
+        if (style == android.graphics.Typeface.ITALIC) b.setTypeface(android.graphics.Typeface.create(t.regular, android.graphics.Typeface.ITALIC));
+        b.setPaintFlags(b.getPaintFlags() | flags);
+        b.setGravity(Gravity.CENTER);
+        b.setOnClickListener(v -> { if (editor != null) editor.format(key); });
+        fmtButtons.put(key, b);
+        return b;
+    }
+
+    private LinearLayout buildFormatBar() {
+        LinearLayout bar = row();
+        bar.setPadding(t.dp(8), t.dp(4), t.dp(8), t.dp(4));
+        bar.setBackground(rounded(t.dark ? 0xF2262626 : 0xF7FFFFFF, 26));
+        bar.setElevation(t.px(12));
+        bar.setClickable(true);
+        fmtMain = row();
+        LinearLayout.LayoutParams k = new LinearLayout.LayoutParams(t.dp(44), t.dp(44));
+        fmtMain.addView(fmtKey("B", "b", android.graphics.Typeface.BOLD, 0), k);
+        fmtMain.addView(fmtKey("I", "i", android.graphics.Typeface.ITALIC, 0), new LinearLayout.LayoutParams(k));
+        fmtMain.addView(fmtKey("U", "u", 0, android.graphics.Paint.UNDERLINE_TEXT_FLAG), new LinearLayout.LayoutParams(k));
+        fmtMain.addView(fmtKey("S", "s", 0, android.graphics.Paint.STRIKE_THRU_TEXT_FLAG), new LinearLayout.LayoutParams(k));
+        fmtMain.addView(fmtSep());
+        fmtColor = text("A", 18, t.text, t.bold);
+        fmtColor.setGravity(Gravity.CENTER);
+        fmtColor.setContentDescription("Color de letra");
+        fmtColor.setOnClickListener(v -> fmtPicker(true));
+        fmtMain.addView(fmtColor, new LinearLayout.LayoutParams(k));
+        fmtGlow = text("ab", 15, t.text, t.medium);
+        fmtGlow.setGravity(Gravity.CENTER);
+        fmtGlow.setContentDescription("Resaltar");
+        fmtGlow.setOnClickListener(v -> fmtPicker(false));
+        fmtMain.addView(fmtGlow, new LinearLayout.LayoutParams(t.dp(48), t.dp(44)));
+        fmtMain.addView(fmtSep());
+        TextView clear = text("Tx", 15, t.muted, t.medium);
+        clear.setPaintFlags(clear.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+        clear.setGravity(Gravity.CENTER);
+        clear.setContentDescription("Quitar el formato");
+        clear.setOnClickListener(v -> { if (editor != null) editor.plainFormat(); });
+        fmtMain.addView(clear, new LinearLayout.LayoutParams(k));
+        bar.addView(fmtMain);
+        fmtPick = row();
+        fmtPick.setVisibility(View.GONE);
+        bar.addView(fmtPick);
+        return bar;
+    }
+
+    private View fmtSep() {
+        View v = new View(this);
+        v.setBackgroundColor(t.line);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, t.dp(1)), t.dp(24));
+        lp.leftMargin = t.dp(6);
+        lp.rightMargin = t.dp(6);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /** Los colores de letra (o de resaltado) en la misma barra; «‹» vuelve. */
+    private void fmtPicker(boolean ink) {
+        fmtPick.removeAllViews();
+        TextView back = text("‹", 22, t.muted, t.regular);
+        back.setGravity(Gravity.CENTER);
+        back.setContentDescription("Volver");
+        back.setOnClickListener(v -> fmtShowMain());
+        fmtPick.addView(back, new LinearLayout.LayoutParams(t.dp(40), t.dp(44)));
+        String[][] table = ink ? Rich.COLORS : Rich.HIGHLIGHTS;
+        // Primero «sin color»: la letra normal o sin resaltar.
+        TextView none = text(ink ? "A" : "∅", 17, ink ? t.text : t.muted, t.bold);
+        none.setGravity(Gravity.CENTER);
+        none.setContentDescription(ink ? "Color normal" : "Sin resaltar");
+        GradientDrawable nbg = new GradientDrawable();
+        nbg.setShape(GradientDrawable.OVAL);
+        nbg.setStroke(t.dp(1), t.line);
+        none.setBackground(nbg);
+        none.setOnClickListener(v -> {
+            if (editor != null) editor.clearFormat(ink ? "c:" : "h:");
+            fmtShowMain();
+        });
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
+        nlp.leftMargin = t.dp(4);
+        nlp.rightMargin = t.dp(8);
+        fmtPick.addView(none, nlp);
+        for (String[] c : table) {
+            String key = (ink ? "c:" : "h:") + c[0];
+            int col = Rich.color(table, c[0], t.dark);
+            boolean on = editor != null && editor.hasFormat(key);
+            TextView sw = text(ink ? "A" : "", 17, ink ? col : t.text, t.bold);
+            sw.setGravity(Gravity.CENTER);
+            sw.setContentDescription(c[1]);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(ink ? (on ? (t.dark ? 0x33FFFFFF : 0x14000000) : 0) : col);
+            if (on) bg.setStroke(t.dp(2), t.accent);
+            sw.setBackground(bg);
+            sw.setOnClickListener(v -> {
+                if (editor != null) editor.format(key);
+                fmtShowMain();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
+            lp.leftMargin = t.dp(4);
+            lp.rightMargin = t.dp(4);
+            fmtPick.addView(sw, lp);
+        }
+        fmtMain.setVisibility(View.GONE);
+        fmtPick.setVisibility(View.VISIBLE);
+    }
+
+    private void fmtShowMain() {
+        fmtPick.setVisibility(View.GONE);
+        fmtMain.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    public void onEditing(EditText et) {
+        if (fmtBar == null) return;
+        boolean show = et != null && editor != null;
+        if (!show) {
+            fmtBar.animate().cancel();
+            fmtBar.setVisibility(View.GONE);
+            fmtShowMain();
+            scroller.setPadding(0, 0, 0, 0);
+            // Ya no se escribe en nada (p. ej. se fue a otra pantalla): el teclado se va.
+            if (!(getCurrentFocus() instanceof EditText)) {
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(frame.getWindowToken(), 0);
+            }
+            return;
+        }
+        if (fmtBar.getVisibility() != View.VISIBLE) {
+            // La barra no tapa lo que escribes: la hoja deja su sitio abajo.
+            scroller.setClipToPadding(false);
+            scroller.setPadding(0, 0, 0, t.dp(84));
+            et.post(this::fmtShowCursor);
+            fmtBar.setVisibility(View.VISIBLE);
+            fmtBar.setAlpha(0f);
+            fmtBar.setTranslationY(t.dp(12));
+            fmtBar.animate().alpha(1f).translationY(0).setDuration(180)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
+        for (java.util.Map.Entry<String, TextView> e : fmtButtons.entrySet()) {
+            boolean on = editor.hasFormat(e.getKey());
+            e.getValue().setBackground(on ? rounded(t.dark ? 0x33FFFFFF : 0x14000000, 10) : null);
+            e.getValue().setTextColor(on ? t.accent : t.text);
+        }
+        // La «A» y el «ab» enseñan el color que hay donde está el cursor.
+        int ink = t.text, glow = 0;
+        for (String[] c : Rich.COLORS) if (editor.hasFormat("c:" + c[0])) ink = Rich.color(Rich.COLORS, c[0], t.dark);
+        for (String[] c : Rich.HIGHLIGHTS) if (editor.hasFormat("h:" + c[0])) glow = Rich.color(Rich.HIGHLIGHTS, c[0], t.dark);
+        fmtColor.setTextColor(ink);
+        fmtGlow.setBackground(glow != 0 ? rounded(glow, 8) : rounded(t.dark ? 0x44FDE047 : 0x66FEF08A, 8));
     }
 
     // ---------------------------------------------------------------- búsqueda
@@ -1699,20 +2368,23 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     }
 
     private void personalize() {
-        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        tiles.add(new OptionDock.Tile(lookTile(Looks.APP), "Fondo de la app", false, () -> editLook(Looks.APP, "Fondo de la app", true)).stays());
-        tiles.add(new OptionDock.Tile(lookTile(Looks.HOME), "Portada de Inicio", false, () -> editLook(Looks.HOME, "Portada de Inicio", false)).stays());
-        tiles.add(new OptionDock.Tile(lookTile(Looks.DESK), "Detrás de las hojas", false, () -> editLook(Looks.DESK, "Detrás de las hojas", false)).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.SLIDERS), "Barra del cuaderno", false, this::openBarDesigner));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.PAGE), "Formato de cuaderno", false, () -> BarSettings.paperMenu(this, dock)).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.MOON), t.dark ? "Modo claro" : "Modo oscuro", false, () -> toggleTheme("personalize")).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.CLOUD), "Copia en Drive", false, () -> Backup.menu(this, dock)).stays());
+        // Arriba lo que más se cambia; debajo, los fondos y lo demás, en chico.
+        ArrayList<OptionDock.Tile> main = new ArrayList<>();
+        main.add(new OptionDock.Tile(dock.glyph(IconView.MOON), t.dark ? "Modo claro" : "Modo oscuro", false, () -> toggleTheme("personalize")).stays());
+        main.add(new OptionDock.Tile(dock.glyph(IconView.SLIDERS), "Barra del cuaderno", false, this::openBarDesigner));
+        main.add(new OptionDock.Tile(dock.glyph(IconView.PAGE), "Formato de cuaderno", false, () -> BarSettings.paperMenu(this, dock)).stays());
+        ArrayList<OptionDock.Tile> looks = new ArrayList<>();
+        looks.add(new OptionDock.Tile(lookTile(Looks.APP), "Fondo de la app", false, () -> editLook(Looks.APP, "Fondo de la app", true)).stays());
+        looks.add(new OptionDock.Tile(lookTile(Looks.HOME), "Portada de Inicio", false, () -> editLook(Looks.HOME, "Portada de Inicio", false)).stays());
+        looks.add(new OptionDock.Tile(lookTile(Looks.DESK), "Detrás de las hojas", false, () -> editLook(Looks.DESK, "Detrás de las hojas", false)).stays());
+        ArrayList<OptionDock.Tile> more = new ArrayList<>();
         boolean full = Ui.fullscreen(this);
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.EXPAND), full ? "Salir de pantalla completa" : "Pantalla completa", full, () -> {
+        more.add(new OptionDock.Tile(dock.glyph(IconView.EXPAND), full ? "Salir de pantalla completa" : "Pantalla completa", full, () -> {
             Ui.setFullscreen(this, !full);
             personalize();
         }).stays());
-        dock.tiles("Personalizar", tiles);
+        more.add(new OptionDock.Tile(dock.glyph(IconView.CLOUD), "Copia en Drive", false, () -> Backup.menu(this, dock)).stays());
+        dock.sections("Personalizar", main, "Fondos", looks, "Pantalla y copia", more);
     }
 
     /** Personalizar la barra sobre un cuaderno de verdad: la página a la izquierda, el panel a la derecha. */
@@ -2093,6 +2765,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     private void setFolderView(String folder) {
         folderView = folder;
         setTrashView(false);
+        setNotesView(false);
         if (android.os.Build.VERSION.SDK_INT < 33) return;
         if (folder != null && folderBack == null) {
             android.window.OnBackInvokedCallback back = this::backFromFolder;
@@ -2119,6 +2792,9 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         if (dock.isOpen()) dock.close();
         else if (trashView) {
             setTrashView(false);
+            showHome();
+        } else if (notesView) {
+            setNotesView(false);
             showHome();
         } else if (folderView != null) backFromFolder();
         else super.onBackPressed();
@@ -2300,27 +2976,61 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     // ---- Importar y crear ----
 
     private void importMenu() {
-        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        tiles.add(new OptionDock.Tile(dock.letter("PDF"), "PDF → cuaderno", false, () -> pickImport("application/pdf")));
+        // Arriba, en grande, lo de casi siempre; el nombre dice en qué se convierte.
+        ArrayList<OptionDock.Tile> main = new ArrayList<>();
+        main.add(new OptionDock.Tile(dock.letter("PDF"), "PDF o libro (para leer y apuntar)", false, () -> pickImport("application/pdf")));
+        main.add(new OptionDock.Tile(dock.glyph(IconView.FILE), "Cualquier archivo (la app ve qué es)", false, () -> pickImport("*/*")));
+        main.add(new OptionDock.Tile(dock.glyph(IconView.PAGES), "Cuaderno de Sync Tablet (.synctablet)", false, () -> pickImport("*/*")));
+        ArrayList<OptionDock.Tile> office = new ArrayList<>();
         if (Native.available()) {
-            tiles.add(new OptionDock.Tile(dock.glyph(IconView.DOC), "Word → documento", false, () -> pickImport(DOCX)));
-            tiles.add(new OptionDock.Tile(dock.glyph(IconView.SHEET), "Excel → hoja de cálculo", false, () -> pickImport(
+            office.add(new OptionDock.Tile(dock.glyph(IconView.DOC), "Word (editable)", false, () -> pickImport(DOCX)));
+            office.add(new OptionDock.Tile(dock.glyph(IconView.SHEET), "Excel o CSV", false, () -> pickImport(
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel",
                     "application/vnd.oasis.opendocument.spreadsheet", "text/csv", "text/comma-separated-values")));
-            tiles.add(new OptionDock.Tile(dock.glyph(IconView.SLIDES), "PowerPoint → presentación", false, () -> pickImport(
+            office.add(new OptionDock.Tile(dock.glyph(IconView.SLIDES), "PowerPoint", false, () -> pickImport(
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation")));
-            tiles.add(new OptionDock.Tile(dock.glyph(IconView.PAGES), "PowerPoint → cuaderno (para apuntar encima)", false, () -> {
+            office.add(new OptionDock.Tile(dock.glyph(IconView.PEN), "Diapos para apuntar", false, () -> {
                 pptxToNotebook = true;
                 pickImport("application/vnd.openxmlformats-officedocument.presentationml.presentation");
             }));
         }
-        tiles.add(new OptionDock.Tile(dock.letter("X++"), "Xournal++ → cuaderno", false, () -> pickImport("*/*")));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.CUBE), "Modelo 3D (STL, OBJ)", false, () -> {
+        ArrayList<OptionDock.Tile> other = new ArrayList<>();
+        other.add(new OptionDock.Tile(dock.letter("X++"), "Xournal++", false, () -> pickImport("*/*")));
+        other.add(new OptionDock.Tile(dock.glyph(IconView.CUBE), "3D (STL, OBJ)", false, () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, PICK_MODEL);
         }));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.FILE), "Cualquier archivo", false, () -> pickImport("*/*")));
-        dock.tiles("Importar", tiles);
+        dock.sections("Importar", main, "Archivos de Office", office, "Otros", other);
+    }
+
+    /** Un cuaderno compartido en el formato de la app («.synctablet»): sale como cuaderno nuevo y se abre. */
+    private void importNotebookFile(android.net.Uri uri) {
+        Ui.toast(this, "Abriendo el cuaderno…");
+        String into = folderView;
+        new Thread(() -> {
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new java.io.IOException("no se pudo leer");
+                Ink.Notebook n = NotebookFile.read(store, in);
+                if (into != null) {
+                    n.folder = into;
+                    store.saveNotebooks();
+                }
+                runOnUiThread(() -> {
+                    sync.sendNotebook(n);
+                    for (String id : n.pages) {
+                        Ink.Page p = store.page(id);
+                        if (p != null) sync.sendPage(p);
+                    }
+                    renderSidebar();
+                    showHome();
+                    openNotebook(n, null);
+                });
+            } catch (java.io.IOException | RuntimeException e) {
+                android.util.Log.w("SyncTablet", "abrir .synctablet", e);
+                String why = e.getMessage() == null ? "el archivo está dañado" : e.getMessage();
+                runOnUiThread(() -> Ui.toast(this, "No se pudo abrir: " + why));
+            }
+        }).start();
     }
 
     private void pickImport(String... types) {
@@ -2343,7 +3053,9 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         String lower = name.toLowerCase(java.util.Locale.ROOT);
         String type = getContentResolver().getType(uri);
         String base = name.contains(".") ? name.substring(0, name.lastIndexOf('.')) : name;
-        if (lower.endsWith(".docx") || (type != null && type.contains("wordprocessing"))) {
+        if (lower.endsWith(NotebookFile.EXT) || NotebookFile.MIME.equals(type)) {
+            importNotebookFile(uri);
+        } else if (lower.endsWith(".docx") || (type != null && type.contains("wordprocessing"))) {
             importWordDoc(uri, base);
         } else if (lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".ods") || lower.endsWith(".csv")
                 || (type != null && (type.contains("spreadsheet") || type.contains("excel") || type.contains("csv")))) {
@@ -2470,21 +3182,31 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     /** Un solo «Crear» con todo; lo nuevo va a la carpeta que se ve. */
     private void createMenu() {
         String here = folderView == null ? "" : folderView;
+        // Arriba, en grande, lo de todos los días; debajo, en filas pequeñas, lo demás por grupos.
+        ArrayList<OptionDock.Tile> main = new ArrayList<>();
+        main.add(new OptionDock.Tile(dock.glyph(IconView.PAGES), "Cuaderno", false, this::askNewNotebook).stays());
+        main.add(new OptionDock.Tile(dock.glyph(IconView.TEXT), "Nota", false, this::newNote));
+        main.add(new OptionDock.Tile(dock.glyph(IconView.FOLDER), here.isEmpty() ? "Carpeta" : "Subcarpeta", false, () -> askNewFolder(null, here)).stays());
+        ArrayList<OptionDock.Tile> formats = new ArrayList<>();
+        formats.add(new OptionDock.Tile(dock.glyph(IconView.DOC), "Documento (Word)", false, this::newDocMenu).stays());
+        if (Native.available()) formats.add(new OptionDock.Tile(dock.glyph(IconView.SHEET), "Hoja de cálculo", false, this::newSheetMenu).stays());
+        formats.add(new OptionDock.Tile(dock.glyph(IconView.SLIDES), "Presentación", false, () -> DeckActivity.chooseTemplate(this, dock, folderView)).stays());
+        formats.add(new OptionDock.Tile(new FlowActivity.ShapeIcon(this, FlowActivity.DECISION, t.text), "Diagrama de flujo", false, this::newFlow));
+        formats.add(new OptionDock.Tile(dock.glyph(IconView.PEN), "Hoja infinita", false, this::newBoard));
+        ArrayList<OptionDock.Tile> outside = new ArrayList<>();
+        outside.add(new OptionDock.Tile(dock.glyph(IconView.IMPORT), "Importar archivo", false, this::importMenu).stays());
+        outside.add(new OptionDock.Tile(dock.glyph(IconView.IMAGE), "Imagen o foto", false, this::imageOrPhoto).stays());
+        outside.add(new OptionDock.Tile(dock.glyph(IconView.WIFI), "Unirse a un compartido", false, this::askJoin).stays());
+        if (!here.isEmpty()) outside.add(new OptionDock.Tile(dock.glyph(IconView.SELECT), "Traer cuadernos aquí", false, () -> addNotebooks(here)).stays());
+        dock.sections(here.isEmpty() ? "Crear" : "Crear en «" + leaf(here) + "»", main, "Otros formatos", formats, "Desde fuera", outside);
+    }
+
+    /** Cuaderno nuevo con una imagen de la galería o con una foto de la cámara. */
+    private void imageOrPhoto() {
         ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.PAGES), "Cuaderno", false, this::askNewNotebook).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.TEXT), "Nota", false, this::newNote));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.FOLDER), here.isEmpty() ? "Carpeta" : "Subcarpeta", false, () -> askNewFolder(null, here)).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.WIFI), "Unirse a un compartido", false, this::askJoin).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.IMPORT), "Importar archivo", false, this::importMenu).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.IMAGE), "Importar imagen", false, () -> notebookWith("image")));
+        tiles.add(new OptionDock.Tile(dock.glyph(IconView.IMAGE), "De la galería", false, () -> notebookWith("image")));
         tiles.add(new OptionDock.Tile(dock.glyph(IconView.CAMERA), "Tomar foto", false, () -> notebookWith("photo")));
-        tiles.add(new OptionDock.Tile(new FlowActivity.ShapeIcon(this, FlowActivity.DECISION, t.text), "Diagrama de flujo", false, this::newFlow));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.PEN), "Hoja infinita", false, this::newBoard));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.DOC), "Documento (Word)", false, this::newDocMenu).stays());
-        if (Native.available()) tiles.add(new OptionDock.Tile(dock.glyph(IconView.SHEET), "Hoja de cálculo", false, this::newSheetMenu).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.SLIDES), "Presentación", false, () -> DeckActivity.chooseTemplate(this, dock, folderView)).stays());
-        if (!here.isEmpty()) tiles.add(new OptionDock.Tile(dock.glyph(IconView.SELECT), "Traer cuadernos aquí", false, () -> addNotebooks(here)).stays());
-        dock.tiles(here.isEmpty() ? "Crear" : "Crear en «" + leaf(here) + "»", tiles);
+        dock.tiles("Imagen o foto", tiles);
     }
 
     /** Cuaderno nuevo que se abre pidiendo una imagen de la galería o una foto. */
@@ -2645,7 +3367,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             c.setOnClickListener(v -> togglePick(key));
         } else {
             c.setOnClickListener(v -> open.run());
-            c.setOnLongClickListener(v -> { menu.run(); return true; });
+            c.setOnLongClickListener(v -> startDrag(v, key, menu));
         }
         c.setContentDescription(kind + " " + title);
         return c;
@@ -2707,7 +3429,6 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         LinearLayout actions = row();
         actions.setPadding(0, t.dp(14), 0, 0);
         actions.addView(actionPill(IconView.IMPORT, "Importar PDF, Word o Excel", v -> importMenu()));
-        actions.addView(actionPill(IconView.PLUS, "Crear", v -> createMenu()));
         actions.addView(actionPill(IconView.FILE, "Exportar PDF", v -> exportPdfMenu(new java.util.LinkedHashSet<>())));
         actions.addView(actionPill(IconView.SELECT, selecting ? "Terminar selección" : "Seleccionar", v -> setSelecting(!selecting)));
         actions.addView(actionPill(IconView.HELP, "Tutorial", v -> Tutorial.menu(this, dock)));
@@ -2955,8 +3676,68 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             note = null;
             noteId = null;
         }
+        setNotesView(false);
         setTrashView(true);
         showHome();
+    }
+
+    private void setNotesView(boolean on) {
+        notesView = on;
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        if (on && notesBack == null) {
+            android.window.OnBackInvokedCallback back = () -> { setNotesView(false); showHome(); };
+            notesBack = back;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT + 1, back);
+        } else if (!on && notesBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) notesBack);
+            notesBack = null;
+        }
+    }
+
+    /** Todas las notas, como tarjetas (desde «Notas» en la barra lateral). */
+    private void openAllNotes() {
+        flushSave();
+        if (noteId != null) {
+            main.removeCallbacks(save);
+            note = null;
+            noteId = null;
+        }
+        setFolderView(null);
+        setNotesView(true);
+        showHome();
+    }
+
+    private void showAllNotes() {
+        noteId = null;
+        note = null;
+        editor = null;
+        pageBox.removeAllViews();
+        crumb.setText("Notas");
+        saveState.setText("");
+        FrameLayout art = new FrameLayout(this);
+        art.setBackground(rounded(0xFF0F766E, 18));
+        art.setElevation(t.dp(4));
+        art.addView(icon(IconView.TEXT, 0xFFFFFFFF, ""), new FrameLayout.LayoutParams(t.dp(40), t.dp(40), Gravity.CENTER));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(t.dp(72), t.dp(72));
+        alp.topMargin = -t.dp(40);
+        pageBox.addView(art, alp);
+        TextView title = text("Notas", 36, t.text, t.bold);
+        title.setPadding(0, t.dp(14), 0, t.dp(6));
+        pageBox.addView(title);
+        ArrayList<JSONObject> all = sortedNotes();
+        pageBox.addView(text(all.isEmpty() ? "Aún no hay notas" : all.size() == 1 ? "1 nota" : all.size() + " notas", 15, t.faint, t.regular));
+        LinearLayout actions = row();
+        actions.setPadding(0, t.dp(14), 0, t.dp(10));
+        actions.addView(pill("‹  Inicio", v -> goTo(null)));
+        actions.addView(pill("＋  Nueva nota", v -> newNote()));
+        pageBox.addView(actions);
+        ArrayList<View> views = new ArrayList<>();
+        for (JSONObject n : all) views.add(noteCard(n));
+        grid(views);
+        View end = new View(this);
+        pageBox.addView(end, new LinearLayout.LayoutParams(-1, t.dp(120)));
+        renderSidebar();
+        scroller.post(() -> scroller.scrollTo(0, 0));
     }
 
     private void setTrashView(boolean on) {

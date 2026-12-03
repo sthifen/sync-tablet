@@ -225,6 +225,93 @@ final class OptionDock {
         return grid;
     }
 
+    /**
+     * Un menú por secciones: las tarjetas grandes arriba (lo principal) y debajo,
+     * cada sección con su título y sus opciones en filas pequeñas de dos columnas.
+     * `sections`: {título, lista de Tile} alternados.
+     */
+    void sections(String heading, List<Tile> main, Object... sections) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        View top = grid(main);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.gravity = Gravity.CENTER_HORIZONTAL;
+        box.addView(top, tlp);
+        @SuppressWarnings("unchecked") ArrayList<View> all = new ArrayList<>((List<View>) top.getTag());
+        int pad = dp(19);
+        for (int s = 0; s + 1 < sections.length; s += 2) {
+            @SuppressWarnings("unchecked") List<Tile> list = (List<Tile>) sections[s + 1];
+            if (list.isEmpty()) continue;
+            TextView label = Ui.text(activity, ((String) sections[s]).toUpperCase(java.util.Locale.ROOT), 11, muted, true);
+            label.setLetterSpacing(0.08f);
+            label.setPadding(pad, dp(8), pad, dp(6));
+            box.addView(label);
+            GridLayout g = new GridLayout(activity);
+            g.setColumnCount(2);
+            g.setPadding(dp(14), 0, dp(14), dp(4));
+            for (Tile t : list) {
+                LinearLayout item = new LinearLayout(activity);
+                item.setGravity(Gravity.CENTER_VERTICAL);
+                item.setPadding(dp(10), 0, dp(10), 0);
+                item.setBackground(Ui.round(soft, dp(12)));
+                // El dibujo de la tarjeta, en chico.
+                t.preview.setScaleX(0.8f);
+                t.preview.setScaleY(0.8f);
+                item.addView(t.preview, new LinearLayout.LayoutParams(dp(28), dp(28)));
+                TextView name = Ui.text(activity, t.label, 14, text, false);
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                name.setPadding(dp(8), 0, 0, 0);
+                item.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                item.setContentDescription(t.label);
+                item.setClickable(true);
+                item.setOnClickListener(v -> {
+                    if (!t.stays) close();
+                    t.action.run();
+                });
+                GridLayout.LayoutParams p = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
+                p.width = 0;
+                p.height = dp(44);
+                p.setMargins(dp(5), dp(4), dp(5), dp(4));
+                g.addView(item, p);
+                all.add(item);
+            }
+            box.addView(g, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        View spacer = new View(activity);
+        box.addView(spacer, new LinearLayout.LayoutParams(1, dp(8)));
+        // Las filas de dos columnas se estiran: el ancho lo fijan las tarjetas de arriba (y un mínimo cómodo).
+        top.measure(View.MeasureSpec.makeMeasureSpec(maxWidth(), View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        box.setMinimumWidth(Math.min(maxWidth(), Math.max(dp(460), top.getMeasuredWidth())));
+        box.setTag(all);
+        show(heading, box);
+    }
+
+    /** Tarjetas grandes por grupos, cada grupo con su título: {título, lista de Tile} alternados. */
+    void tileSections(String heading, Object... sections) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        ArrayList<View> all = new ArrayList<>();
+        int widest = 0;
+        for (int s = 0; s + 1 < sections.length; s += 2) {
+            @SuppressWarnings("unchecked") List<Tile> list = (List<Tile>) sections[s + 1];
+            if (list.isEmpty()) continue;
+            TextView label = Ui.text(activity, ((String) sections[s]).toUpperCase(java.util.Locale.ROOT), 11, muted, true);
+            label.setLetterSpacing(0.08f);
+            label.setPadding(dp(19), dp(s == 0 ? 2 : 10), dp(19), dp(2));
+            box.addView(label);
+            View g = grid(list);
+            g.measure(View.MeasureSpec.makeMeasureSpec(maxWidth(), View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            widest = Math.max(widest, g.getMeasuredWidth());
+            box.addView(g);
+            @SuppressWarnings("unchecked") List<View> v = (List<View>) g.getTag();
+            all.addAll(v);
+        }
+        box.setMinimumWidth(Math.min(maxWidth(), widest));
+        box.setTag(all);
+        show(heading, box);
+    }
+
     /** Una pregunta de sí o no. */
     void confirm(String heading, String message, String yes, Runnable run) {
         TextView line = message(message);

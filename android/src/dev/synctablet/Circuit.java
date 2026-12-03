@@ -73,6 +73,7 @@ final class Circuit {
     }
 
     private static final Pattern FREQ = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*([kKMG]?)\\s*hz", Pattern.CASE_INSENSITIVE);
+    private static final Pattern RECT = Pattern.compile("(-?\\d+(?:\\.\\d+)?)?\\s*([+-]|^|\\s)\\s*[jJ]\\s*(\\d+(?:\\.\\d+)?)\\s*(meg|[pnuµμmkKMG])?");
     private static final Pattern ANGLE = Pattern.compile("[∠@]\\s*(-?\\d+(?:\\.\\d+)?)");
     private static final Pattern DEP = Pattern.compile("(-?\\d+(?:\\.\\d+)?)?\\s*[·*x×]?\\s*([VvIi])\\s*\\(\\s*([A-Za-z]{1,3}\\d+[A-Za-z]?)\\s*\\)");
     private static final Pattern NUM = Pattern.compile("(-?\\d+(?:\\.\\d+)?)\\s*(meg|[pnuµμmkKMGR])?(\\d+)?");
@@ -106,6 +107,16 @@ final class Circuit {
             v.value = d.group(1) == null ? 1 : Double.parseDouble(d.group(1));
             v.controlKind = Character.toUpperCase(d.group(2).charAt(0));
             v.control = d.group(3).toUpperCase(Locale.ROOT);
+            return v;
+        }
+        Matcher rect = RECT.matcher(s);
+        if (rect.find()) {
+            // Rectangular: «3 + j4», «3 - j4 kΩ», «j10», «-j2.5» → módulo y ángulo.
+            double re = rect.group(1) == null ? 0 : Double.parseDouble(rect.group(1).replace(" ", ""));
+            double im = Double.parseDouble(rect.group(3)) * ("-".equals(rect.group(2) == null ? null : rect.group(2).trim()) ? -1 : 1);
+            double k = prefix(rect.group(4));
+            v.value = Math.hypot(re, im) * k;
+            v.angle = Math.toDegrees(Math.atan2(im, re));
             return v;
         }
         Matcher a = ANGLE.matcher(s);
@@ -514,7 +525,7 @@ final class Circuit {
             Value v = parse(e.part.value);
             values.put(e, v);
             boolean needs = k == ShapeTools.RESISTOR || k == ShapeTools.VAR_RESISTOR || k == ShapeTools.LAMP || k == ShapeTools.MOTOR
-                    || k == ShapeTools.CAPACITOR || k == ShapeTools.POLAR_CAP || k == ShapeTools.INDUCTOR || k == ShapeTools.CRYSTAL
+                    || k == ShapeTools.CAPACITOR || k == ShapeTools.POLAR_CAP || k == ShapeTools.INDUCTOR || k == ShapeTools.CRYSTAL || k == ShapeTools.IMPEDANCE
                     || k == ShapeTools.VOLTAGE || k == ShapeTools.BATTERY || k == ShapeTools.AC || k == ShapeTools.CURRENT
                     || k == ShapeTools.DEP_VOLTAGE || k == ShapeTools.DEP_CURRENT;
             if (needs && !v.has()) {
@@ -615,6 +626,11 @@ final class Circuit {
                 return ac ? new Cx(0, w * v.value) : null;
             case ShapeTools.INDUCTOR:
                 return ac ? new Cx(0, -1 / (w * Math.max(1e-15, v.value))) : null;
+            case ShapeTools.IMPEDANCE: {
+                // Z dada en la hoja (módulo y ángulo): Y = 1/Z, igual en continua y en alterna.
+                Cx z = Cx.polar(v.value, v.angle);
+                return z.abs() < 1e-12 ? new Cx(1e9, 0) : Cx.ONE.div(z);
+            }
             default:
                 return null; // voltímetro, interruptor abierto: abiertos
         }

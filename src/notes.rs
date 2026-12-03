@@ -115,25 +115,94 @@ pub fn markdown(note: &Note) -> String {
             out.push('\n');
         }
         prev_list = is_list(&b.kind);
+        let text = rich(b);
         let line = match b.kind.as_str() {
-            "h1" => format!("## {}", b.text),
-            "h2" => format!("### {}", b.text),
-            "h3" => format!("#### {}", b.text),
-            "bullet" => format!("- {}", b.text),
-            "number" => format!("{n}. {}", b.text),
-            "todo" => format!("- [{}] {}", if b.checked { "x" } else { " " }, b.text),
-            "quote" => format!("> {}", b.text.replace('\n', "\n> ")),
-            "callout" => format!("> 💡 {}", b.text.replace('\n', "\n> ")),
+            "h1" => format!("## {}", text),
+            "h2" => format!("### {}", text),
+            "h3" => format!("#### {}", text),
+            "bullet" => format!("- {}", text),
+            "number" => format!("{n}. {}", text),
+            "todo" => format!("- [{}] {}", if b.checked { "x" } else { " " }, text),
+            "quote" => format!("> {}", text.replace('\n', "\n> ")),
+            "callout" => format!("> 💡 {}", text.replace('\n', "\n> ")),
             "divider" => "---".into(),
             "tablet" => {
                 let label = b.extra.get("label").and_then(Value::as_str).unwrap_or("Página de la tablet");
                 format!("*✏️ {label}*")
             }
-            _ => b.text.clone(),
+            _ => text,
         };
         out.push_str(&line);
         // Las listas van seguidas; el resto, separado por una línea en blanco.
         out.push_str(if prev_list { "\n" } else { "\n\n" });
+    }
+    out
+}
+
+/// Colores de letra por nombre (los mismos que en la tablet y el visor).
+const COLORS: &[(&str, &str)] = &[
+    ("gray", "#6B7280"), ("red", "#DC2626"), ("orange", "#EA580C"), ("green", "#16A34A"), ("blue", "#2563EB"), ("purple", "#9333EA"),
+];
+
+/// El texto de un bloque con su formato (`marks`: [inicio, fin, estilo] en
+/// unidades UTF-16, como en Java y el navegador) en Markdown de Obsidian:
+/// **negrita**, *cursiva*, ~~tachado~~, ==resaltado== y HTML para lo demás.
+fn rich(b: &Block) -> String {
+    let Some(marks) = b.extra.get("marks").and_then(Value::as_array) else { return b.text.clone() };
+    let units: Vec<u16> = b.text.encode_utf16().collect();
+    let n = units.len();
+    let mut at: Vec<Vec<String>> = vec![Vec::new(); n];
+    for m in marks {
+        let (Some(s), Some(e), Some(k)) = (m.get(0).and_then(Value::as_u64), m.get(1).and_then(Value::as_u64), m.get(2).and_then(Value::as_str)) else { continue };
+        for p in (s as usize).min(n)..(e as usize).min(n) {
+            if !at[p].iter().any(|x| x == k) {
+                at[p].push(k.to_string());
+            }
+        }
+    }
+    let rank = |k: &str| match k { "b" => 0, "i" => 1, "s" => 2, "u" => 3, _ if k.starts_with("h:") => 4, _ => 5 };
+    for l in &mut at {
+        l.sort_by_key(|k| rank(k));
+    }
+    let mut out = String::new();
+    let mut i = 0;
+    while i < n {
+        let mut j = i + 1;
+        while j < n && at[j] == at[i] {
+            j += 1;
+        }
+        let part = String::from_utf16_lossy(&units[i..j]);
+        // Markdown no deja espacios junto a los ** : quedan fuera.
+        let core = part.trim();
+        if core.is_empty() || at[i].is_empty() {
+            out.push_str(&part);
+            i = j;
+            continue;
+        }
+        let lead = &part[..part.len() - part.trim_start().len()];
+        let trail = &part[part.trim_end().len()..];
+        let (mut open, mut close) = (String::new(), String::new());
+        for k in &at[i] {
+            let (o, c) = match k.as_str() {
+                "b" => ("**".to_string(), "**".to_string()),
+                "i" => ("*".into(), "*".into()),
+                "s" => ("~~".into(), "~~".into()),
+                "u" => ("<u>".into(), "</u>".into()),
+                _ if k.starts_with("h:") => ("==".into(), "==".into()),
+                _ => match COLORS.iter().find(|(name, _)| Some(*name) == k.strip_prefix("c:")) {
+                    Some((_, hex)) => (format!("<span style=\"color:{hex}\">"), "</span>".into()),
+                    None => (String::new(), String::new()),
+                },
+            };
+            open.push_str(&o);
+            close.insert_str(0, &c);
+        }
+        out.push_str(lead);
+        out.push_str(&open);
+        out.push_str(core);
+        out.push_str(&close);
+        out.push_str(trail);
+        i = j;
     }
     out
 }
@@ -253,6 +322,21 @@ impl Notes {
         write_atomic(&dir.join(&name), markdown(note).as_bytes())?;
         self.exported.insert(note.id.clone(), name);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod rich_tests {
+    use super::*;
+
+    #[test]
+    fn formato_a_markdown() {
+        let b: Block = serde_json::from_value(serde_json::json!({
+            "id": "x", "type": "text", "text": "Hola mundo ñandú azul",
+            "marks": [[0, 4, "b"], [5, 10, "i"], [5, 10, "b"], [11, 16, "h:yellow"], [17, 21, "c:blue"]]
+        }))
+        .unwrap();
+        assert_eq!(rich(&b), "**Hola** ***mundo*** ==ñandú== <span style=\"color:#2563EB\">azul</span>");
     }
 }
 

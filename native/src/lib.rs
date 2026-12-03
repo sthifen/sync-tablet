@@ -6,6 +6,7 @@
 pub mod deck;
 pub mod grid;
 pub mod image;
+pub mod ocr;
 pub mod pdf;
 pub mod word;
 
@@ -324,5 +325,53 @@ pub extern "system" fn Java_dev_synctablet_Native_docxToHtml<'l>(env: JNIEnv<'l>
         let bytes = env.convert_byte_array(&data).ok()?;
         let html = word::docx_to_html(&bytes)?;
         Some(env.new_string(html).ok()?.into_raw())
+    })
+}
+
+// ---- Leer páginas escaneadas (OCR) ----
+
+/// Prepara el lector con los dos modelos (detectar y reconocer); 0 si no se pudo.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_synctablet_Native_ocrOpen<'l>(
+    env: JNIEnv<'l>,
+    _: JClass<'l>,
+    detection: JByteArray<'l>,
+    recognition: JByteArray<'l>,
+) -> jlong {
+    guarded(0, || {
+        let d = env.convert_byte_array(&detection).ok()?;
+        let r = env.convert_byte_array(&recognition).ok()?;
+        Some(Box::into_raw(Box::new(ocr::Reader::open(d, r)?)) as jlong)
+    })
+}
+
+/// El texto de una imagen RGBA; null si falló.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_synctablet_Native_ocrRead<'l>(
+    env: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+    rgba: JByteArray<'l>,
+    width: jint,
+    height: jint,
+) -> jstring {
+    guarded(std::ptr::null_mut(), || {
+        if handle == 0 {
+            return None;
+        }
+        let reader = unsafe { &*(handle as *const ocr::Reader) };
+        let bytes = env.convert_byte_array(&rgba).ok()?;
+        let text = reader.read(&bytes, u32::try_from(width).ok()?, u32::try_from(height).ok()?)?;
+        Some(env.new_string(text).ok()?.into_raw())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_synctablet_Native_ocrClose<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
+    guarded((), || {
+        if handle != 0 {
+            drop(unsafe { Box::from_raw(handle as *mut ocr::Reader) });
+        }
+        Some(())
     })
 }

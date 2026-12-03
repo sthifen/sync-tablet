@@ -58,19 +58,19 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             "Ejes", "Ejes cruzados", "Llave { } (arrastra desde la punta)", "Corchete [ ] (arrastra desde el lado recto)"};
     /** Siempre a mano: dibujar a mano y el cable. Lo demás va por grupos. */
     private static final int[] CIRCUIT_KINDS = {ShapeTools.CIRCUIT_FREE, ShapeTools.LINE,
-            ShapeTools.RESISTOR, ShapeTools.VAR_RESISTOR, ShapeTools.CAPACITOR, ShapeTools.POLAR_CAP, ShapeTools.INDUCTOR, ShapeTools.FUSE, ShapeTools.CRYSTAL,
+            ShapeTools.RESISTOR, ShapeTools.VAR_RESISTOR, ShapeTools.CAPACITOR, ShapeTools.POLAR_CAP, ShapeTools.INDUCTOR, ShapeTools.IMPEDANCE, ShapeTools.FUSE, ShapeTools.CRYSTAL,
             ShapeTools.VOLTAGE, ShapeTools.BATTERY, ShapeTools.AC, ShapeTools.CURRENT, ShapeTools.DEP_VOLTAGE, ShapeTools.DEP_CURRENT, ShapeTools.GROUND,
             ShapeTools.DIODE, ShapeTools.LED, ShapeTools.ZENER, ShapeTools.NPN, ShapeTools.PNP, ShapeTools.NMOS, ShapeTools.PMOS, ShapeTools.OPAMP,
             ShapeTools.SWITCH, ShapeTools.PUSH, ShapeTools.LAMP, ShapeTools.MOTOR, ShapeTools.VOLTMETER, ShapeTools.AMMETER,
             ShapeTools.AND, ShapeTools.NAND, ShapeTools.OR, ShapeTools.NOR, ShapeTools.XOR, ShapeTools.XNOR, ShapeTools.NOT, ShapeTools.BUFFER};
     private static final String[] CIRCUIT_NAMES = {"Dibujar a mano", "Cable",
-            "Resistencia", "Resistencia variable", "Condensador", "Condensador electrolítico", "Bobina", "Fusible", "Cristal",
+            "Resistencia", "Resistencia variable", "Condensador", "Condensador electrolítico", "Bobina", "Impedancia (Z)", "Fusible", "Cristal",
             "Fuente de tensión", "Batería", "Fuente alterna", "Fuente de corriente", "Fuente de tensión dependiente", "Fuente de corriente dependiente", "Tierra",
             "Diodo", "LED", "Diodo Zener", "Transistor NPN", "Transistor PNP", "MOSFET canal N", "MOSFET canal P", "Amplificador operacional",
             "Interruptor", "Pulsador", "Lámpara", "Motor", "Voltímetro", "Amperímetro",
             "Compuerta AND", "Compuerta NAND", "Compuerta OR", "Compuerta NOR", "Compuerta XOR", "Compuerta XNOR", "Compuerta NOT", "Búfer"};
     /** Grupo de cada uno (−1: siempre visible). */
-    private static final int[] CIRCUIT_GROUP = {-1, -1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
+    private static final int[] CIRCUIT_GROUP = {-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
     private static final String[] CIRCUIT_GROUPS = {"Pasivos", "Fuentes", "Semiconductores", "Carga y medición", "Lógica"};
     /** Hoja oscura y los colores de la barra que van con ella. Se fijan al crear la pantalla. */
     private static boolean paperDark;
@@ -86,11 +86,38 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     private static final String[] PEN_KINDS = {Ink.PEN, Ink.PENCIL, Ink.BRUSH, Ink.CALLIGRAPHY, Ink.MARKER, Ink.FOUNTAIN, Ink.DOTTED, Ink.DASHED, Ink.DASH_DOT};
     private static final String[] PEN_NAMES = {"Pluma", "Lápiz", "Pincel", "Caligrafía", "Marcador", "Estilográfica", "Punteado", "Rayado", "Raya y punto"};
     static final String[] BACKGROUNDS = {Ink.LINES, Ink.GRID, Ink.DOTS, Ink.HALF, Ink.HALF_GRID, Ink.HALF_H, Ink.CORNELL, Ink.WIDE, Ink.MM,
-            Ink.ENGINEERING, Ink.SEMILOG, Ink.LOGLOG, Ink.SMITH, Ink.POLAR, Ink.ISO, Ink.HEX, Ink.HANDWRITING, Ink.WEEK, Ink.STORY, Ink.TODO, Ink.MUSIC, Ink.PLAIN};
+            Ink.ENGINEERING, Ink.SEMILOG, Ink.LOGLOG, Ink.BODE_MAG, Ink.BODE_PHASE, Ink.BODE, Ink.SMITH, Ink.POLAR, Ink.ISO, Ink.HEX, Ink.HANDWRITING, Ink.WEEK, Ink.STORY, Ink.TODO, Ink.MUSIC, Ink.PLAIN};
     static final String[] BACKGROUND_NAMES = {"Rayas", "Cuadros", "Puntos", "Partida a la mitad", "Cuadros partida", "Mitad arriba y abajo",
-            "Cornell (apuntes)", "Rayas anchas", "Milimetrada", "Ingeniería", "Semilogarítmica", "Logarítmica (log-log)", "Carta de Smith", "Polar", "Isométrica", "Hexagonal", "Caligrafía", "Semana",
-            "Storyboard", "Lista de tareas", "Pentagrama", "Lisa"};
-    private static final int PICK_IMAGE = 1, PICK_PDF = 2, TAKE_PHOTO = 3, PICK_TEXT = 4, PICK_PPTX = 5, EDIT_IMAGE = 6;
+            "Cornell (apuntes)", "Rayas anchas", "Milimetrada", "Ingeniería", "Semilogarítmica", "Logarítmica (log-log)", "Bode: magnitud (horizontal)", "Bode: fase (horizontal)", "Bode: magnitud y fase",
+            "Carta de Smith", "Polar", "Isométrica", "Hexagonal", "Caligrafía", "Semana", "Storyboard", "Lista de tareas", "Pentagrama", "Lisa"};
+    /** Los formatos por grupos, en el orden en que se enseñan: {título, fondos…}. */
+    static final String[][] BACKGROUND_GROUPS = {
+        {"Para escribir", Ink.PLAIN, Ink.LINES, Ink.WIDE, Ink.GRID, Ink.DOTS, Ink.HANDWRITING},
+        {"Apuntes", Ink.CORNELL, Ink.HALF, Ink.HALF_GRID, Ink.HALF_H},
+        {"Matemáticas e ingeniería", Ink.MM, Ink.ENGINEERING, Ink.SEMILOG, Ink.LOGLOG, Ink.BODE_MAG, Ink.BODE_PHASE, Ink.BODE, Ink.POLAR, Ink.SMITH, Ink.ISO, Ink.HEX},
+        {"Organizar y otros", Ink.TODO, Ink.WEEK, Ink.STORY, Ink.MUSIC}};
+
+    static String backgroundName(String bg) {
+        for (int i = 0; i < BACKGROUNDS.length; i++) if (BACKGROUNDS[i].equals(bg)) return BACKGROUND_NAMES[i];
+        return bg;
+    }
+
+    /** El selector de hoja, por grupos (plantilla de una página o formato de los cuadernos nuevos). */
+    static void pickBackground(Activity a, OptionDock dock, String heading, String current, java.util.function.Consumer<String> pick) {
+        Object[] sections = new Object[BACKGROUND_GROUPS.length * 2];
+        for (int g = 0; g < BACKGROUND_GROUPS.length; g++) {
+            ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+            for (int i = 1; i < BACKGROUND_GROUPS[g].length; i++) {
+                String bg = BACKGROUND_GROUPS[g][i];
+                tiles.add(new OptionDock.Tile(new TemplateSample(a, bg), backgroundName(bg), bg.equals(current), () -> pick.accept(bg)));
+            }
+            sections[2 * g] = BACKGROUND_GROUPS[g][0];
+            sections[2 * g + 1] = tiles;
+        }
+        dock.tileSections(heading, sections);
+    }
+
+    private static final int PICK_IMAGE = 1, PICK_PDF = 2, TAKE_PHOTO = 3, PICK_TEXT = 4, PICK_PPTX = 5, EDIT_IMAGE = 6, PICK_PDF_SIDE = 9;  // 7 y 8: Word (más abajo)
     private static final String PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
     /** Acciones para el botón del S Pen (clic y doble clic con el lápiz en el aire). */
     /** El número de cada acción se guarda en las preferencias: las nuevas van al final. */
@@ -214,6 +241,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         ink.penColor = prefs.getInt("penColor", PEN_COLORS[0]);
         ink.penWidth = prefs.getFloat("penWidth", PEN_WIDTHS[1]);
         ink.penKind = prefs.getString("penKind", Ink.PEN);
+        ink.pressureMode = prefs.getInt("pressureMode", InkView.PRESSURE_NORMAL);
         ink.highlighterColor = prefs.getInt("hlColor", HL_COLORS[0]);
         ink.highlighterWidth = prefs.getFloat("hlWidth", HL_WIDTHS[1]);
         ink.fingerDraws = prefs.getBoolean("finger", false);
@@ -230,12 +258,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         stage = new FrameLayout(this);
         root.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         stage.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        selectionBar = selectionBar();
-        stage.addView(selectionBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, barH));
-        selectionBar.setVisibility(View.GONE);
-        shapeBar = shapeBar();
-        stage.addView(shapeBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        shapeBar.setVisibility(View.GONE);
+        // La barra de selección y la de figuras/circuitos se arman en buildBars(), con las demás.
         // El nombre del cuaderno, abajo a la izquierda: en la barra empujaba los botones.
         titleChip = new GlassLayout(this, ink, glass, Ui.dp(this, 15));
         titleChip.setGravity(Gravity.CENTER_VERTICAL);
@@ -290,6 +313,12 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             ink.circuitMode = true;
         }
         loadPages(index);
+        // El libro al lado sigue abierto si se dejó así en este cuaderno.
+        if (prefs.getBoolean("sideBookOpen:" + notebook.id, false)) root.post(() -> {
+            Ink.Notebook b = store.notebook(prefs.getString("sideBook:" + notebook.id, ""));
+            if (b != null && !ink.hasCompanion()) openSideBook(b, sideBookPage(b));
+        });
+        root.post(this::updateBookTabs);
         // Después de cargar: cargar páginas vacía el historial.
         ink.setDesk(Looks.bitmap(this, Looks.DESK), Looks.dim(this, Looks.DESK));
         Object history = getLastNonConfigurationInstance();
@@ -317,6 +346,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         ink.setRightPages(notebook.right);
         ink.setPages(list, index);
         showTitle();
+        fillPagesPanel();
     }
 
     @Override
@@ -343,6 +373,850 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         SyncClient.open = ink;
         if (sync != null) sync.addListener(this);
         if (ink != null) ink.redrawPages();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (reader != null) reader.shutdown();
+        super.onDestroy();
+    }
+
+    // ---- Leer en voz alta ----
+
+    private ReadAloud reader;
+    private GlassLayout readBar;
+    private TextView readText, readSpeed;
+    private IconView readPlay;
+    private ReadAloud.Sentence readNow;
+
+    private ArrayList<Ink.Page> notebookPages() {
+        ArrayList<Ink.Page> list = new ArrayList<>();
+        for (int i = 0; i < ink.pageCount(); i++) list.add(ink.pageAtIndex(i));
+        return list;
+    }
+
+    /** Lee en voz alta desde la página `page`, a la altura `y`, hasta el final del cuaderno. */
+    private void readFrom(int page, float y) {
+        save();
+        ArrayList<Ink.Page> pages = notebookPages();
+        // Hasta la primera página escaneada se lee ya; esa y las que siguen las va leyendo (OCR) otro hilo.
+        int scan = page;
+        boolean ocr = Native.available();
+        while (scan < pages.size() && !(ocr && Ocr.needs(pages.get(scan)))) scan++;
+        ArrayList<ReadAloud.Sentence> list = ReadAloud.collect(pages, page, scan, y);
+        boolean more = scan < pages.size();
+        if (list.isEmpty() && !more) {
+            Ui.toast(this, "Aquí no hay texto para leer. La voz lee cuadros de texto, PDF y libros escaneados; lo escrito a mano, todavía no");
+            return;
+        }
+        if (reader == null) reader = new ReadAloud(this, new ReadAloud.Host() {
+            @Override
+            public void onSentence(int i, ReadAloud.Sentence s) {
+                readNow = s;
+                if (readText != null) readText.setText(s.text);
+                ink.setReading(s.page, s.itemId);
+                // Seguir el texto: el libro o la hoja van a donde se está leyendo.
+                if (book != null) book.showPage(s.page);
+                else if (s.page != index) ink.scrollToPage(s.page, true);
+            }
+
+            @Override
+            public void onWord(int start, int end) {
+                if (readText == null || readNow == null || end > readNow.text.length()) return;
+                android.text.SpannableString sp = new android.text.SpannableString(readNow.text);
+                sp.setSpan(new android.text.style.BackgroundColorSpan(0xFF14B8A6), start, end, 0);
+                sp.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), start, end, 0);
+                readText.setText(sp);
+            }
+
+            @Override
+            public void onState(boolean playing) {
+                if (readPlay != null) readPlay.setIcon(playing ? IconView.STOP : IconView.PLAY);
+            }
+
+            @Override
+            public void onNoVoice() {
+                Ui.toast(PageActivity.this, "La tablet no tiene voz en español. Ajustes → Administración general → Texto a voz");
+                closeReadBar();
+            }
+        });
+        reader.setVoice(new java.util.Locale(prefs.getString("ttsLang", "es"), prefs.getString("ttsCountry", "MX")), prefs.getString("ttsVoice", null));
+        showReadBar();
+        reader.start(list, more);
+        int run = ++readRun;
+        if (more) {
+            if (list.isEmpty() && readText != null) readText.setText("Leyendo la página escaneada…");
+            readScanned(pages, scan, page == scan ? y : 0, run);
+        }
+    }
+
+    /** Lo que va leyendo en voz alta; al cerrar o empezar otra lectura, el hilo de OCR para. */
+    private int readRun;
+
+    /**
+     * Lee (OCR) las páginas escaneadas desde `from`, una a una y por delante de la
+     * voz: cada texto se guarda en la página (la próxima vez ya no se lee) y sus
+     * frases se suman a la lectura.
+     */
+    private void readScanned(ArrayList<Ink.Page> pages, int from, float y, int run) {
+        Thread t = new Thread(() -> {
+            float fromY = y;
+            for (int i = from; i < pages.size() && run == readRun; i++) {
+                Ink.Page p = pages.get(i);
+                if (Ocr.needs(p)) {
+                    int n = i;
+                    runOnUiThread(() -> {
+                        if (run == readRun && reader != null && reader.isWaiting() && readText != null)
+                            readText.setText("Leyendo la página escaneada " + (n + 1) + "…");
+                    });
+                    String text = Ocr.readPage(this, store.assetFile(p.bgAsset));
+                    if (text == null) break;
+                    // Un espacio: «ya se buscó y no hay texto», para no volver a intentarlo.
+                    String found = text.isEmpty() ? " " : text;
+                    runOnUiThread(() -> {
+                        if (p.bgText == null || p.bgText.isEmpty()) {
+                            p.bgText = found;
+                            store.savePage(p);
+                            sync.sendPage(p);
+                        }
+                    });
+                    p.bgText = found;
+                }
+                ArrayList<ReadAloud.Sentence> got = ReadAloud.collect(pages, i, i + 1, i == from ? fromY : 0);
+                runOnUiThread(() -> {
+                    if (run == readRun && reader != null) reader.append(got);
+                });
+            }
+            runOnUiThread(() -> {
+                if (run != readRun || reader == null) return;
+                if (reader.size() == 0) {
+                    Ui.toast(this, "No se encontró texto para leer en estas páginas");
+                    closeReadBar();
+                } else {
+                    reader.finish();
+                }
+            });
+        }, "ocr");
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        t.start();
+    }
+
+    /** El reproductor flotante: frase anterior, pausa, siguiente, la frase que suena, velocidad y cerrar. */
+    private void showReadBar() {
+        if (readBar != null) {
+            readBar.bringToFront();
+            return;
+        }
+        GlassLayout g = new GlassLayout(this, ink, glass, Ui.dp(this, 30));
+        g.setGravity(Gravity.CENTER_VERTICAL);
+        g.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        g.setClickable(true);
+        g.addView(icon(IconView.PREV, "Frase anterior", v -> reader.previous()), new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        readPlay = icon(IconView.STOP, "Pausa o seguir", v -> {
+            if (reader.isPlaying()) reader.pause();
+            else reader.play();
+        });
+        readPlay.setActive(true);
+        g.addView(readPlay, new LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 52)));
+        g.addView(icon(IconView.NEXT, "Frase siguiente", v -> reader.next()), new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        readText = Ui.text(this, "", 15, fg, false);
+        readText.setMaxLines(2);
+        readText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        readText.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        g.addView(readText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        readSpeed = Ui.text(this, speedLabel(reader.speed()), 14, fg, true);
+        readSpeed.setGravity(Gravity.CENTER);
+        readSpeed.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        readSpeed.setBackground(Ui.round(fg & 0xFFFFFF | 0x1A000000, Ui.dp(this, 20)));
+        readSpeed.setContentDescription("Velocidad de la voz");
+        readSpeed.setOnClickListener(v -> readSpeed.setText(speedLabel(reader.cycleSpeed())));
+        g.addView(readSpeed, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40)));
+        TextView voiceChip = Ui.text(this, "Voz", 14, fg, true);
+        voiceChip.setGravity(Gravity.CENTER);
+        voiceChip.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        voiceChip.setBackground(Ui.round(fg & 0xFFFFFF | 0x1A000000, Ui.dp(this, 20)));
+        voiceChip.setContentDescription("Idioma y voz");
+        voiceChip.setOnClickListener(v -> voiceMenu());
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
+        vlp.leftMargin = Ui.dp(this, 6);
+        g.addView(voiceChip, vlp);
+        g.addView(icon(IconView.SIDEBAR, "Dejar de leer", v -> closeReadBar()), new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        int w = Math.min(Ui.dp(this, 760), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 32));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = inBottom + Ui.dp(this, 22);
+        root.addView(g, lp);
+        readBar = g;
+        g.setAlpha(0);
+        g.setTranslationY(Ui.dp(this, 30));
+        g.animate().alpha(1).translationY(0).setDuration(240).start();
+    }
+
+    /** Idioma (con su acento) y, dentro de él, la voz: las que trae la tablet. */
+    private void voiceMenu() {
+        if (reader == null || !reader.isReady()) {
+            Ui.toast(this, "La voz aún se está preparando");
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 8));
+        String lang = prefs.getString("ttsLang", "es"), country = prefs.getString("ttsCountry", "MX"), voice = prefs.getString("ttsVoice", null);
+        TextView t1 = dock.message("Idioma y acento");
+        t1.setTypeface(null, android.graphics.Typeface.BOLD);
+        box.addView(t1);
+        for (String[] l : reader.languages()) {
+            boolean on = l[1].equals(lang) && l[2].equals(country);
+            box.addView(dock.row((on ? "✓  " : "     ") + l[0], v -> {
+                prefs.edit().putString("ttsLang", l[1]).putString("ttsCountry", l[2]).remove("ttsVoice").apply();
+                reader.setVoice(new java.util.Locale(l[1], l[2]), null);
+                voiceMenu();
+            }));
+        }
+        ArrayList<android.speech.tts.Voice> voices = reader.voicesFor(new java.util.Locale(lang, country));
+        if (!voices.isEmpty()) {
+            TextView t2 = dock.message("Voz");
+            t2.setTypeface(null, android.graphics.Typeface.BOLD);
+            box.addView(t2);
+            for (int i = 0; i < voices.size(); i++) {
+                android.speech.tts.Voice v = voices.get(i);
+                boolean on = v.getName().equals(voice);
+                String label = (on ? "✓  " : "     ") + "Voz " + (i + 1) + (v.isNetworkConnectionRequired() ? "  ·  con internet" : "  ·  sin internet");
+                box.addView(dock.row(label, x -> {
+                    prefs.edit().putString("ttsVoice", v.getName()).apply();
+                    reader.setVoice(new java.util.Locale(lang, country), v.getName());
+                    voiceMenu();
+                }));
+            }
+        }
+        dock.show("Idioma y voz", box, new OptionDock.Action("Listo", true, null));
+    }
+
+    private static String speedLabel(float s) {
+        String t = s == (int) s ? String.valueOf((int) s) : String.valueOf(s).replace('.', ',');
+        return t + "×";
+    }
+
+    private void closeReadBar() {
+        readRun++;
+        if (reader != null) reader.pause();
+        ink.setReading(-1, null);
+        View g = readBar;
+        readBar = null;
+        readText = null;
+        readSpeed = null;
+        readPlay = null;
+        if (g != null) g.animate().alpha(0).translationY(Ui.dp(this, 30)).setDuration(180).withEndAction(() -> root.removeView(g)).start();
+    }
+
+    // ---- Libro al lado ----
+    //
+    // El libro es una hoja más a la derecha del cuaderno (InkView la dibuja): se
+    // acerca y se aleja con él y va siempre a la vista. Aquí sólo se elige y se recuerda.
+
+    /**
+     * El botón del libro (en la barra y en los colores): enseña o esconde las
+     * etiquetas de los libros en el borde derecho. Escondidas no estorban al escribir.
+     */
+    private void toggleSideBook() {
+        boolean on = !prefs.getBoolean("bookTabs", false);
+        prefs.edit().putBoolean("bookTabs", on).apply();
+        if (on && sideBooks().isEmpty()) pickSideBook();
+        else if (on && !ink.hasCompanion()) {
+            ArrayList<String> list = sideBooks();
+            Ink.Notebook b = store.notebook(list.get(list.size() - 1));
+            if (b != null) openSideBook(b, sideBookPage(b));
+        }
+        updateBookTabs();
+        if (on) hintOnce("bookTabsHint", "Cada etiqueta es un libro: tócala para ir a él. ＋ agrega otro. El mismo botón las esconde");
+    }
+
+    /** Los libros abiertos al lado de este cuaderno (ids, en orden). */
+    private ArrayList<String> sideBooks() {
+        ArrayList<String> out = new ArrayList<>();
+        String raw = prefs.getString("sideBooks:" + notebook.id, null);
+        if (raw == null) {
+            // De antes, con un solo libro.
+            String one = prefs.getString("sideBook:" + notebook.id, "");
+            if (prefs.getBoolean("sideBookOpen:" + notebook.id, false) && !one.isEmpty()) raw = one;
+            else raw = "";
+        }
+        for (String id : raw.split(",")) {
+            if (id.isEmpty() || id.equals(notebook.id) || out.contains(id) || store.notebook(id) == null) continue;
+            out.add(id);
+        }
+        return out;
+    }
+
+    private void saveSideBooks(ArrayList<String> list) {
+        prefs.edit().putString("sideBooks:" + notebook.id, String.join(",", list)).apply();
+    }
+
+    private int sideBookPage(Ink.Notebook b) {
+        return prefs.getInt("sideBookPage:" + notebook.id + ":" + b.id, prefs.getInt("sideBookPage:" + notebook.id, 0));
+    }
+
+    /** Las etiquetas: un libro por etiqueta, con su color; la del que se ve, marcada. */
+    private void updateBookTabs() {
+        ArrayList<String> list = sideBooks();
+        String[] titles = new String[list.size()];
+        int[] colors = new int[list.size()];
+        int active = -1;
+        for (int i = 0; i < list.size(); i++) {
+            Ink.Notebook b = store.notebook(list.get(i));
+            titles[i] = b.title;
+            colors[i] = b.color;
+            if (sideBookNb != null && sideBookNb.id.equals(b.id)) active = i;
+        }
+        boolean on = prefs.getBoolean("bookTabs", false);
+        // Una portada chiquita en cada etiqueta, para saber cuál es cuál de un vistazo.
+        Bitmap[] minis = new Bitmap[list.size()];
+        int mw = Ui.dp(this, 22), mh = Ui.dp(this, 30);
+        for (int i = 0; i < list.size(); i++) {
+            Ink.Notebook b = store.notebook(list.get(i));
+            if (b.pages.isEmpty()) continue;
+            minis[i] = covers.get(coverPage(b) + "@" + mw);
+            if (minis[i] == null && !coverPending.contains(b.id)) {
+                coverPending.add(b.id);
+                loadCover(b, null, mw, mh);
+            }
+        }
+        ink.setBookTabs(on, titles, colors, active, minis);
+        View side = barItems.get("side");
+        if (side instanceof IconView) ((IconView) side).setActive(on);
+        if (paletteBook != null) paletteBook.setActive(on);
+    }
+
+    private final java.util.HashSet<String> coverPending = new java.util.HashSet<>();
+
+    @Override
+    public void onCompanionTab(int i) {
+        ArrayList<String> list = sideBooks();
+        if (i < 0 || i >= list.size()) return;
+        Ink.Notebook b = store.notebook(list.get(i));
+        if (b == null) return;
+        if (sideBookNb == null || !sideBookNb.id.equals(b.id)) openSideBook(b, sideBookPage(b));
+        ink.post(ink::slideToBook);
+    }
+
+    /** Elegir el libro: cualquier otro cuaderno, o un PDF importado (que es un cuaderno con sus hojas). */
+    private void pickSideBook() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), Ui.dp(this, 8));
+        ArrayList<Ink.Notebook> list = new ArrayList<>(store.notebooks());
+        list.sort((a, b) -> Long.compare(b.updated, a.updated));
+        ArrayList<String> opened = sideBooks();
+        // Por grupos, cada libro con su portada: lo abierto, los PDF y libros, y tus cuadernos.
+        ArrayList<Ink.Notebook> open = new ArrayList<>(), pdfs = new ArrayList<>(), mine = new ArrayList<>();
+        for (Ink.Notebook b : list) {
+            if (b.id.equals(notebook.id) || b.pages.isEmpty()) continue;
+            if (opened.contains(b.id)) open.add(b);
+            else if (isPdfBook(b)) pdfs.add(b);
+            else mine.add(b);
+        }
+        LinearLayout first = shelf(box, null);
+        first.addView(importCard());
+        for (Ink.Notebook b : open) first.addView(bookCard(b, true));
+        if (!pdfs.isEmpty()) {
+            LinearLayout row = shelf(box, "PDF y libros");
+            for (Ink.Notebook b : pdfs) row.addView(bookCard(b, false));
+        }
+        if (!mine.isEmpty()) {
+            LinearLayout row = shelf(box, "Tus cuadernos");
+            for (Ink.Notebook b : mine) row.addView(bookCard(b, false));
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        int h = Math.min(Ui.dp(this, 560), Math.round(root.getHeight() * 0.72f));
+        dock.show("¿Qué libro quieres al lado?", scroll);
+        ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+        if (lp != null) {
+            lp.height = Math.min(h, Ui.dp(this, 250) * (1 + (pdfs.isEmpty() ? 0 : 1) + (mine.isEmpty() ? 0 : 1)));
+            scroll.setLayoutParams(lp);
+        }
+    }
+
+    /** ¿Es un PDF o un libro importado? (su primera hoja es una imagen de fondo) */
+    private boolean isPdfBook(Ink.Notebook b) {
+        Ink.Page p = store.page(coverPage(b));
+        return p != null && p.bgAsset != null;
+    }
+
+    /** La hoja que sirve de portada: la primera con algo (un PDF a veces trae antes una en blanco). */
+    private String coverPage(Ink.Notebook b) {
+        for (int i = 0; i < Math.min(6, b.pages.size()); i++) {
+            Ink.Page p = store.page(b.pages.get(i));
+            if (p != null && (p.bgAsset != null || !p.strokes.isEmpty() || !p.items.isEmpty())) return p.id;
+        }
+        return b.pages.get(0);
+    }
+
+    /** Una fila con título y sus portadas, que se desliza de lado. */
+    private LinearLayout shelf(LinearLayout box, String title) {
+        if (title != null) {
+            TextView t = Ui.text(this, title, 13, fgMuted, true);
+            t.setPadding(Ui.dp(this, 8), Ui.dp(this, 12), 0, Ui.dp(this, 4));
+            box.addView(t);
+        }
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4));
+        hs.addView(row);
+        box.addView(hs);
+        return row;
+    }
+
+    private static final int COVER_W = 112, COVER_H = 150;
+
+    /** Portada (la primera hoja), nombre y páginas; marcado si ya está al lado. */
+    private View bookCard(Ink.Notebook b, boolean isOpen) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 8));
+        card.setBackground(Ui.round(isOpen ? 0x2214B8A6 : 0, Ui.dp(this, 14)));
+        card.setClickable(true);
+        FrameLayout coverBox = new FrameLayout(this);
+        android.widget.ImageView cover = new android.widget.ImageView(this);
+        cover.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        cover.setBackground(Ui.round(0xFFFFFFFF, Ui.dp(this, 6)));
+        cover.setElevation(Ui.dp(this, 3));
+        cover.setClipToOutline(true);
+        coverBox.addView(cover, new FrameLayout.LayoutParams(Ui.dp(this, COVER_W), Ui.dp(this, COVER_H)));
+        // El color del cuaderno, como el lomo.
+        View spine = new View(this);
+        spine.setBackground(Ui.round(0xFF000000 | b.color, Ui.dp(this, 2)));
+        spine.setElevation(Ui.dp(this, 4));
+        coverBox.addView(spine, new FrameLayout.LayoutParams(Ui.dp(this, 5), Ui.dp(this, COVER_H), Gravity.START));
+        if (isOpen) {
+            TextView badge = Ui.text(this, "✓ Al lado", 11, 0xFFFFFFFF, true);
+            badge.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
+            badge.setBackground(Ui.round(0xFF0F766E, Ui.dp(this, 10)));
+            badge.setElevation(Ui.dp(this, 5));
+            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+            bl.setMargins(0, Ui.dp(this, 6), Ui.dp(this, 6), 0);
+            coverBox.addView(badge, bl);
+        }
+        card.addView(coverBox);
+        TextView name = Ui.text(this, b.title, 13, fg, true);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(name, new LinearLayout.LayoutParams(Ui.dp(this, COVER_W), ViewGroup.LayoutParams.WRAP_CONTENT));
+        int n = b.pages.size();
+        card.addView(Ui.text(this, n + (n == 1 ? " página" : " páginas"), 11, fgMuted, false));
+        card.setOnClickListener(v -> {
+            dock.close();
+            openSideBook(b, sideBookPage(b));
+            ink.post(ink::slideToBook);
+        });
+        loadCover(b, cover, Ui.dp(this, COVER_W), Ui.dp(this, COVER_H));
+        return card;
+    }
+
+    private View importCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 8));
+        card.setClickable(true);
+        FrameLayout slot = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable dash = new android.graphics.drawable.GradientDrawable();
+        dash.setCornerRadius(Ui.dp(this, 8));
+        dash.setStroke(Ui.dp(this, 2), 0xFF14B8A6, Ui.dp(this, 8), Ui.dp(this, 5));
+        dash.setColor(0x1014B8A6);
+        slot.setBackground(dash);
+        TextView plus = Ui.text(this, "＋\nPDF", 20, 0xFF0F766E, true);
+        plus.setGravity(Gravity.CENTER);
+        slot.addView(plus, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        card.addView(slot, new LinearLayout.LayoutParams(Ui.dp(this, COVER_W), Ui.dp(this, COVER_H)));
+        TextView name = Ui.text(this, "Importar un PDF", 13, fg, true);
+        name.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(name, new LinearLayout.LayoutParams(Ui.dp(this, COVER_W), ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(Ui.text(this, "desde tus archivos", 11, fgMuted, false));
+        card.setOnClickListener(v -> {
+            dock.close();
+            pick("application/pdf", PICK_PDF_SIDE);
+        });
+        return card;
+    }
+
+    /** Portadas ya dibujadas (para la lista y las etiquetas). */
+    private final java.util.HashMap<String, Bitmap> covers = new java.util.HashMap<>();
+    private final java.util.concurrent.ExecutorService coverMaker = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** La primera hoja del cuaderno, dibujada aparte y puesta en `into` (o avisada en `done`). */
+    private void loadCover(Ink.Notebook b, android.widget.ImageView into, int w, int h) {
+        String first = coverPage(b);
+        Bitmap have = covers.get(first + "@" + w);
+        if (have != null) {
+            into.setImageBitmap(have);
+            return;
+        }
+        coverMaker.execute(() -> {
+            Ink.Page p = store.page(first);
+            if (p == null) return;
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            c.drawColor(0xFFFFFFFF);
+            new PageRenderer(this).drawFitted(c, p, w, h);
+            main.post(() -> {
+                covers.put(first + "@" + w, bmp);
+                if (into != null) into.setImageBitmap(bmp);
+                else updateBookTabs();
+            });
+        });
+    }
+
+    private void openSideBook(Ink.Notebook b, int page) {
+        ArrayList<Ink.Page> pages = new ArrayList<>();
+        for (String id : b.pages) pages.add(store.pageOrPlaceholder(id, b.id));
+        if (pages.isEmpty()) return;
+        sideBookPages = pages;
+        sideBookNb = b;
+        ArrayList<String> list = sideBooks();
+        if (!list.contains(b.id)) list.add(b.id);
+        saveSideBooks(list);
+        prefs.edit().putString("sideBook:" + notebook.id, b.id).putBoolean("sideBookOpen:" + notebook.id, true).apply();
+        ink.setCompanion(b.title, pages, page);
+        updateBookTabs();
+        hintOnce("companionHint", "El libro va a la derecha: desliza sobre él para pasar sus hojas. Acerca el S Pen al borde derecho para ver tus libros");
+    }
+
+    /** El libro abierto al lado y sus hojas (la misma lista que dibuja la vista). */
+    private ArrayList<Ink.Page> sideBookPages = new ArrayList<>();
+    private Ink.Notebook sideBookNb;
+
+    /** Cierra el libro que se ve (quita su etiqueta); si quedan otros, se ve el último. */
+    private void closeSideBook() {
+        ArrayList<String> list = sideBooks();
+        if (sideBookNb != null) list.remove(sideBookNb.id);
+        saveSideBooks(list);
+        sideBookNb = null;
+        Ink.Notebook next = list.isEmpty() ? null : store.notebook(list.get(list.size() - 1));
+        if (next != null) {
+            openSideBook(next, sideBookPage(next));
+            return;
+        }
+        ink.setCompanion(null, null, 0);
+        prefs.edit().putBoolean("sideBookOpen:" + notebook.id, false).apply();
+        updateBookTabs();
+    }
+
+    @Override
+    public void onCompanionCapture(Bitmap crop, String source) {
+        pasteCapture(crop, source);
+    }
+
+    @Override
+    public void onCompanionAdd() {
+        pickSideBook();
+    }
+
+    @Override
+    public void onCompanionClose() {
+        closeSideBook();
+    }
+
+    @Override
+    public void onCompanionPage(int page) {
+        if (sideBookNb != null) prefs.edit().putInt("sideBookPage:" + notebook.id + ":" + sideBookNb.id, page).apply();
+    }
+
+    /** Un recorte del libro, como imagen en la página del cuaderno que se ve. */
+    private void pasteCapture(Bitmap crop, String source) {
+        new Thread(() -> {
+            try {
+                ByteArrayOutputStream png = new ByteArrayOutputStream();
+                crop.compress(Bitmap.CompressFormat.JPEG, 92, png);
+                String id = store.putAssetBytes(png.toByteArray());
+                int w = crop.getWidth(), h = crop.getHeight();
+                main.post(() -> {
+                    Ink.Page p = ink.visiblePage();
+                    float width = Math.min(560, (p != null ? p.w() : Ink.W) - 120);
+                    ink.insertImage(id, w, h, width);
+                    sync.sendAsset(id);
+                    Ui.toast(this, "Recorte de «" + source + "» pegado en la página " + (index + 1));
+                });
+            } catch (IOException | RuntimeException e) {
+                main.post(() -> Ui.toast(this, "No se pudo pegar el recorte"));
+            }
+        }).start();
+    }
+
+    // ---- Modo libro ----
+
+    private BookView book;
+    private FrameLayout bookLayer;
+    private View bookBar;
+    private TextView bookTitle;
+
+    /** El cuaderno como un libro: hojas que se pasan. Para leer; al salir, vuelve a la página donde quedó. */
+    private void openBook() {
+        if (book != null) return;
+        save();
+        ArrayList<Ink.Page> list = notebookPages();
+        // Abre donde quedó el marcador, si hay: «hasta aquí leí».
+        int mark = prefs.getInt("bookmark:" + notebook.id, -1);
+        int start = mark >= 0 && mark < list.size() ? mark : index;
+        FrameLayout layer = new FrameLayout(this);
+        layer.setClickable(true);
+        book = new BookView(this, list, start, paperDark, new BookView.Listener() {
+            @Override
+            public void onBookPage(int first) {
+                showBookTitle();
+            }
+
+            @Override
+            public void onBookStroke(int page, Ink.Stroke st) {
+                ink.addStroke(page, st);
+            }
+
+            @Override
+            public boolean onBookErase(int page, float x, float y, float r) {
+                return ink.eraseAt(page, x, y, r);
+            }
+
+            @Override
+            public void onBookTap() {
+                if (bookBar == null) return;
+                boolean show = bookBar.getAlpha() < 0.5f;
+                bookBar.animate().alpha(show ? 1 : 0).translationY(show ? 0 : -Ui.dp(PageActivity.this, 20)).setDuration(200).start();
+            }
+        });
+        book.setMode(prefs.getInt("bookMode", BookView.BOOK));
+        book.setPaper(prefs.getInt("bookPaper", BookView.PAPER_CREAM));
+        book.setSound(prefs.getBoolean("bookSound", true));
+        book.setBookmark(mark);
+        book.setPressureMode(ink.pressureMode);
+        book.prepareSound();
+        layer.addView(book, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        int ink2 = 0xFFE7E0D4;
+        GlassLayout bar = new GlassLayout(this, book, 0xCC28211B, Ui.dp(this, 24));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        IconView back = new IconView(this, IconView.BACK, ink2, "Volver al cuaderno");
+        back.setOnClickListener(v -> closeBook());
+        bar.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        bookTitle = Ui.text(this, "", 13, ink2, true);
+        bookTitle.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 12), 0);
+        bar.addView(bookTitle);
+        TextView modeChip = bookChip(book.mode() == BookView.MANGA ? "Manga" : "Libro");
+        modeChip.setContentDescription("Libro (pasar hojas) o manga (bajar sin parar)");
+        modeChip.setOnClickListener(v -> {
+            int m = book.mode() == BookView.MANGA ? BookView.BOOK : BookView.MANGA;
+            book.setMode(m);
+            prefs.edit().putInt("bookMode", m).apply();
+            modeChip.setText(m == BookView.MANGA ? "Manga" : "Libro");
+        });
+        bar.addView(modeChip);
+        TextView paperChip = bookChip("Papel");
+        paperChip.setOnClickListener(v -> bookPaperMenu());
+        bar.addView(paperChip);
+        IconView ribbon = new IconView(this, IconView.RIBBON, ink2, "Marcador: hasta aquí leí");
+        ribbon.setOnClickListener(v -> toggleBookmark());
+        bar.addView(ribbon, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        // Lápiz, resaltador y goma: con el S Pen se escribe encima; los dedos siguen pasando hojas.
+        GlassLayout pill = new GlassLayout(this, book, 0xCC28211B, Ui.dp(this, 24));
+        pill.setOrientation(LinearLayout.VERTICAL);
+        pill.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+        IconView[] tools = new IconView[3];
+        int[] kinds = {BookView.INK_PEN, BookView.INK_HIGHLIGHT, BookView.INK_ERASER};
+        int[] glyphs = {IconView.PEN, IconView.HIGHLIGHTER, IconView.ERASER};
+        String[] names = {"Escribir con el lápiz (toca otra vez: color)", "Resaltar (toca otra vez: color)", "Borrar lo escrito"};
+        for (int i = 0; i < 3; i++) {
+            int kind = kinds[i];
+            IconView t = new IconView(this, glyphs[i], ink2, names[i]);
+            t.activeColors(0xFFE7E0D4, 0xFF28211B);
+            t.setOnClickListener(v -> {
+                if (book == null) return;
+                if (book.inkTool() == kind && kind != BookView.INK_ERASER) {
+                    bookInkColors(kind, tools);
+                    return;
+                }
+                boolean off = book.inkTool() == kind;
+                setBookInk(off ? BookView.INK_NONE : kind, tools);
+                if (!off) hintOnce("bookInkHint", "Escribe con el S Pen; los dedos siguen pasando hojas y haciendo zoom. Toca otra vez la herramienta para cambiar el color");
+            });
+            tools[i] = t;
+            pill.addView(t, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        }
+        IconView bookUndo = new IconView(this, IconView.UNDO, ink2, "Deshacer");
+        bookUndo.setOnClickListener(v -> {
+            ink.undo();
+            if (book != null) book.refresh();
+        });
+        pill.addView(bookUndo, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
+        plp.leftMargin = Ui.dp(this, 8);
+        IconView postit = new IconView(this, IconView.NOTE, ink2, "Post-it en esta hoja");
+        postit.setOnClickListener(v -> bookPostIt());
+        bar.addView(postit, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        TextView marks = bookChip("Marcas");
+        marks.setContentDescription("El marcador y los post-its del libro, para ir a ellos");
+        marks.setOnClickListener(v -> bookMarks());
+        bar.addView(marks);
+        IconView voice = new IconView(this, IconView.SPEAKER, ink2, "Leer en voz alta desde aquí");
+        voice.setOnClickListener(v -> readFrom(book.first(), 0));
+        bar.addView(voice, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        blp.topMargin = Ui.dp(this, 10);
+        layer.addView(bar, blp);
+        layer.addView(pill, plp);
+        bookBar = bar;
+        // Pantalla completa: las hojas ocupan casi toda la tablet; la barra flota encima y se esconde sola.
+        Ui.immersive(this, true);
+        root.addView(layer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        bookLayer = layer;
+        if (readBar != null) readBar.bringToFront();
+        showBookTitle();
+        bar.postDelayed(() -> {
+            if (bookBar == bar) bar.animate().alpha(0).translationY(-Ui.dp(this, 20)).setDuration(300).start();
+        }, 2500);
+        layer.setAlpha(0);
+        layer.animate().alpha(1).setDuration(260).start();
+        if (mark >= 0 && mark != index) Ui.toast(this, "Sigues donde quedaste: página " + (mark + 1));
+        hintOnce("bookHint", "Desliza o toca los bordes para pasar de hoja. Dos dedos o doble toque: zoom. Toca el centro para los controles. Con el lápiz de la barra escribes y resaltas encima");
+    }
+
+    private TextView bookChip(String label) {
+        TextView t = Ui.text(this, label, 13, 0xFFE7E0D4, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        t.setMinHeight(Ui.dp(this, 36));
+        t.setBackground(Ui.round(0x22FFFFFF, Ui.dp(this, 18)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
+        lp.leftMargin = Ui.dp(this, 4);
+        lp.rightMargin = Ui.dp(this, 4);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    /** El papel del libro (blanco, crema, sepia, noche) y el sonido al pasar la hoja. */
+    private void bookPaperMenu() {
+        if (book == null) return;
+        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        int[] swatch = {0xFFFFFFFF, 0xFFF6EEDC, 0xFFE8D5B0, 0xFF2B2622};
+        for (int i = 0; i < BookView.PAPER_NAMES.length; i++) {
+            int p = i;
+            tiles.add(new OptionDock.Tile(dock.swatch(swatch[i]), BookView.PAPER_NAMES[i], book.paper() == i, () -> {
+                book.setPaper(p);
+                prefs.edit().putInt("bookPaper", p).apply();
+            }));
+        }
+        boolean on = prefs.getBoolean("bookSound", true);
+        tiles.add(new OptionDock.Tile(glyph(IconView.SPEAKER), on ? "Sonido al pasar: sí" : "Sonido al pasar: no", on, () -> {
+            prefs.edit().putBoolean("bookSound", !on).apply();
+            if (book != null) book.setSound(!on);
+        }));
+        dock.tiles("Papel", tiles);
+    }
+
+    /** Elige la herramienta del lápiz en el libro y marca su botón. */
+    private void setBookInk(int kind, IconView[] tools) {
+        int color = kind == BookView.INK_HIGHLIGHT ? ink.highlighterColor : ink.penColor;
+        float width = kind == BookView.INK_HIGHLIGHT ? ink.highlighterWidth : ink.penWidth;
+        book.setInk(kind, color, width);
+        int[] kinds = {BookView.INK_PEN, BookView.INK_HIGHLIGHT, BookView.INK_ERASER};
+        for (int i = 0; i < tools.length; i++) tools[i].setActive(kinds[i] == kind);
+    }
+
+    /** Los colores del lápiz o del resaltador (los mismos del cuaderno). */
+    private void bookInkColors(int kind, IconView[] tools) {
+        boolean hl = kind == BookView.INK_HIGHLIGHT;
+        int[] colors = hl ? HL_COLORS : PEN_COLORS;
+        int now = hl ? ink.highlighterColor : ink.penColor;
+        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        String[] penNames = {"Negro", "Azul", "Rojo", "Verde", "Morado", "Naranja"}, hlNames = {"Amarillo", "Verde", "Rosa", "Azul"};
+        for (int i = 0; i < colors.length; i++) {
+            int c = colors[i];
+            tiles.add(new OptionDock.Tile(dock.swatch(c), (hl ? hlNames : penNames)[i], c == now, () -> {
+                if (hl) {
+                    ink.highlighterColor = c;
+                    prefs.edit().putInt("hlColor", c).apply();
+                } else {
+                    ink.penColor = c;
+                    prefs.edit().putInt("penColor", c).apply();
+                }
+                if (book != null) setBookInk(kind, tools);
+            }));
+        }
+        dock.tiles(hl ? "Resaltador" : "Lápiz", tiles);
+    }
+
+    /** Un post-it pegado al borde derecho de la hoja que se ve, debajo de los que ya hay ahí. */
+    private void bookPostIt() {
+        if (book == null) return;
+        int here = book.first();
+        Ink.Page p = ink.pageAtIndex(here);
+        if (p == null) return;
+        float y = 60;
+        for (Ink.Note n : p.notes) if (n.x > p.w() / 2) y = Math.max(y, n.y + ink.renderer().noteHeight(n) + 24);
+        float w = new Ink.Note("").w;
+        // putNote centra la nota en x: así queda a 30 del borde.
+        noteDialog(here, null, p.w() - 30 - w / 2, Math.min(y, p.h() - 200) + 30, () -> {
+            save();
+            if (book != null) book.refresh();
+        });
+    }
+
+    /** El marcador y los post-its: tocar uno lleva a su hoja. */
+    private void bookMarks() {
+        if (book == null) return;
+        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        int mark = prefs.getInt("bookmark:" + notebook.id, -1);
+        if (mark >= 0 && mark < ink.pageCount()) {
+            tiles.add(new OptionDock.Tile(glyph(IconView.RIBBON), "Hasta aquí leí · pág. " + (mark + 1), false, () -> book.showPage(mark)));
+        }
+        for (int i = 0; i < ink.pageCount(); i++) {
+            Ink.Page p = ink.pageAtIndex(i);
+            for (Ink.Note n : p.notes) {
+                int at = i;
+                String t = n.text.replace('\n', ' ');
+                if (t.length() > 40) t = t.substring(0, 39) + "…";
+                tiles.add(new OptionDock.Tile(dock.swatch(n.color), "Pág. " + (i + 1) + " · " + t, false, () -> book.showPage(at)));
+            }
+        }
+        if (tiles.isEmpty()) {
+            Ui.toast(this, "Aún no hay marcas: usa la cinta (hasta aquí leí) o pega un post-it");
+            return;
+        }
+        dock.tiles("Marcas", tiles);
+    }
+
+    /** La cinta: «hasta aquí leí». En la página que se ve; tocar otra vez la quita. */
+    private void toggleBookmark() {
+        if (book == null) return;
+        String key = "bookmark:" + notebook.id;
+        int mark = prefs.getInt(key, -1), here = book.first();
+        if (mark == here) {
+            prefs.edit().remove(key).apply();
+            book.setBookmark(-1);
+            Ui.toast(this, "Marcador quitado");
+        } else {
+            prefs.edit().putInt(key, here).apply();
+            book.setBookmark(here);
+            Ui.toast(this, "Marcador en la página " + (here + 1) + ": el libro abrirá aquí");
+        }
+    }
+
+    private void showBookTitle() {
+        if (book == null || bookTitle == null) return;
+        int f = book.first() + 1, n = notebook.pages.size();
+        boolean two = book.spread() && f < n;
+        bookTitle.setText(notebook.title + " · " + (two ? "págs. " + f + "–" + (f + 1) : "pág. " + f) + " de " + n);
+    }
+
+    private void closeBook() {
+        if (book == null) return;
+        int at = book.first();
+        View layer = bookLayer;
+        book = null;
+        bookLayer = null;
+        bookBar = null;
+        bookTitle = null;
+        ink.scrollToPage(at, false);
+        Ui.immersive(this, false);
+        layer.animate().alpha(0).setDuration(200).withEndAction(() -> root.removeView(layer)).start();
     }
 
     @Override
@@ -403,6 +1277,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
 
     /** Colores, tamaño, posición y plegado según Personalizar. */
     private void loadBarLook() {
+        BarSettings.migrate(this);
         fg = paperDark ? 0xFFF3F4F6 : Ui.ICON;
         fgMuted = paperDark ? 0xFFB6BEC9 : Ui.ICON_MUTED;
         glass = paperDark ? 0xB81E2228 : Ui.GLASS_LIGHT;
@@ -431,6 +1306,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         if (barAnim != null) barAnim.cancel();
         if (palAnim != null) palAnim.cancel();
         loadBarLook();
+        rebuildLowerBars();
         inlinePalette = null;
         palette = palette();
         bar = toolbar();
@@ -446,6 +1322,32 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         refreshTools();
         animateBar(barOpen, false);
         animatePalette(paletteOpen, false);
+    }
+
+    /**
+     * La barra de selección y la de abajo (figuras y circuitos) se rehacen con el
+     * resto: así Personalizar cambia también su color, forma y la rueda/barra de
+     * circuitos al instante, sin salir y volver a entrar.
+     */
+    private void rebuildLowerBars() {
+        boolean selShown = selectionBar != null && selectionBar.getVisibility() == View.VISIBLE;
+        if (shapeBar != null) {
+            closeDockNow();
+            dockCollapsedWidth = 0;
+        }
+        for (View v : new View[] {selectionBar, shapeBar}) if (v != null) stage.removeView(v);
+        int at = stage.indexOfChild(ink) + 1;
+        selectionBar = selectionBar();
+        stage.addView(selectionBar, at, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, barH));
+        selectionBar.setVisibility(selShown ? View.VISIBLE : View.GONE);
+        shapeBar = shapeBar();
+        stage.addView(shapeBar, at + 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        shapeBar.setVisibility(View.GONE);
+        // Si se estaba con circuitos, se sigue con circuitos.
+        if (ink.circuitMode) {
+            shapeRow.setVisibility(View.GONE);
+            circuitDock.setVisibility(View.VISIBLE);
+        }
     }
 
     /** Dónde va cada cosa según la posición elegida y los bordes del sistema. */
@@ -572,20 +1474,35 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             if (ink.fittedWhole()) ink.fitWidth();
             else ink.fitWholePage();
         });
-        // En el mismo orden que BarSettings.KEYS (null donde va un separador).
-        View[] views = {pen, highlighter, eraser, lasso, shapes, ruler, text, note, neuron, tape, laser, null,
-            undo, redo, null,
-            icon(IconView.PREV, "Página anterior", x -> ink.scrollToPage(index - 1, true)),
-            icon(IconView.NEXT, "Página siguiente", x -> ink.scrollToPage(index + 1, true)),
-            icon(IconView.PLUS, "Página nueva", x -> addPageMenu()),
-            icon(IconView.PAGES, "Páginas: ordenar, duplicar, borrar", x -> pageManager()),
-            icon(IconView.PAGE, "Plantilla de la hoja", x -> chooseTemplate()),
-            icon(IconView.IMAGE, "Insertar foto o PDF", x -> insertMenu()),
-            fit,
-            icon(IconView.EXPORT, "Exportar", x -> exportMenu()),
-            icon(IconView.PLAY, "Presentar desde esta página", x -> present()),
-            icon(IconView.MOON, paperDark ? "Hoja clara" : "Hoja oscura (al exportar sale blanca)", x -> togglePaper()),
-            null, finger};
+        // Cada botón por su clave: el orden lo da BarSettings.KEYS.
+        java.util.HashMap<String, View> views = new java.util.HashMap<>();
+        views.put("undo", undo);
+        views.put("redo", redo);
+        views.put("pen", pen);
+        views.put("highlighter", highlighter);
+        views.put("eraser", eraser);
+        views.put("lasso", lasso);
+        views.put("shapes", shapes);
+        views.put("ruler", ruler);
+        views.put("text", text);
+        views.put("note", note);
+        views.put("insert", icon(IconView.IMAGE, "Insertar foto o PDF", x -> insertMenu()));
+        views.put("laser", laser);
+        views.put("tape", tape);
+        views.put("neuron", neuron);
+        views.put("prev", icon(IconView.PREV, "Página anterior", x -> ink.scrollToPage(index - 1, true)));
+        views.put("next", icon(IconView.NEXT, "Página siguiente", x -> ink.scrollToPage(index + 1, true)));
+        views.put("add", icon(IconView.PLUS, "Página nueva", x -> addPageMenu()));
+        views.put("pages", icon(IconView.PAGES, "Páginas: abre la columna de miniaturas", x -> togglePagesPanel()));
+        views.put("read", icon(IconView.SPEAKER, "Leer en voz alta desde esta página", x -> readFrom(index, 0)));
+        views.put("book", icon(IconView.BOOK, "Modo libro: pasar las hojas como en un libro", x -> openBook()));
+        views.put("side", icon(IconView.BOOK_SIDE, "Libro al lado: otro cuaderno o un PDF que te acompaña", x -> toggleSideBook()));
+        views.put("export", icon(IconView.EXPORT, "Compartir el cuaderno o exportarlo (PDF, imagen…)", x -> exportMenu()));
+        views.put("template", icon(IconView.PAGE, "Plantilla de la hoja", x -> chooseTemplate()));
+        views.put("fit", fit);
+        views.put("present", icon(IconView.PLAY, "Presentar desde esta página", x -> present()));
+        views.put("dark", icon(IconView.MOON, paperDark ? "Hoja clara" : "Hoja oscura (al exportar sale blanca)", x -> togglePaper()));
+        views.put("finger", finger);
         java.util.Set<String> hidden = BarSettings.effectiveHidden(this);
         barItems.clear();
         boolean needSep = true, inlineDone = false;
@@ -593,7 +1510,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             String k = BarSettings.KEYS[i];
             if (k.equals("|")) {
                 // «En la barra»: colores y grosores justo después de las herramientas.
-                if (colorsInBar() && !inlineDone) {
+                if (colorsInBar() && !inlineDone && i > 0 && BarSettings.COLORS_AFTER.equals(BarSettings.KEYS[i - 1])) {
                     inlineDone = true;
                     inlinePalette = new LinearLayout(this);
                     inlinePalette.setOrientation(v ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -611,13 +1528,15 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
                 needSep = true;
                 continue;
             }
-            barItems.put(k, views[i]);
+            View b = views.get(k);
+            if (b == null) continue;
+            barItems.put(k, b);
             if (hidden.contains(k)) continue;
             if (needSep) {
                 row.addView(sep(v));
                 needSep = false;
             }
-            row.addView(sized(views[i]));
+            row.addView(sized(b));
         }
         // Lo escondido, a mano en «⋯» (y desde ahí, Personalizar).
         row.addView(sized(icon(IconView.DOTS, hidden.isEmpty() ? "Más: personalizar la barra" : "Más herramientas y personalizar", x -> overflowMenu())));
@@ -944,6 +1863,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     @Override
     public void onPageLongPress(int page, float x, float y) {
         ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        tiles.add(new OptionDock.Tile(glyph(IconView.SPEAKER), "Leer desde aquí", false, () -> readFrom(page, y)));
         tiles.add(new OptionDock.Tile(glyph(IconView.PASTE), "Pegar", false, this::paste));
         tiles.add(new OptionDock.Tile(glyph(IconView.TEXT), "Cuadro de texto", false, () -> onTextRequest(page, null, x, y)).stays());
         tiles.add(new OptionDock.Tile(glyph(IconView.NOTE), "Nota adhesiva", false, () -> onNoteRequest(page, null, x, y)).stays());
@@ -1048,8 +1968,15 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         paletteSep = sep(true);
         g.addView(paletteSep);
         g.addView(widths, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Los libros al lado: enseña o esconde sus etiquetas.
+        paletteBook = icon(IconView.BOOK_SIDE, "Libros al lado: enseñar o esconder sus etiquetas", x -> toggleSideBook());
+        paletteBook.setActive(prefs.getBoolean("bookTabs", false));
+        g.addView(sep(true));
+        g.addView(paletteBook, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
         return g;
     }
+
+    private IconView paletteBook;
 
     private GlassLayout selectionBar() {
         GlassLayout g = new GlassLayout(this, ink, glass, corner());
@@ -1144,8 +2071,11 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
                 circuitParts.addView(circuitButtons[i]);
             }
         }
-        circuitRow.addView(sep(false));
-        for (int g2 = 0; g2 < CIRCUIT_GROUPS.length; g2++) {
+        // Personalizar: con la rueda, la barra sólo lleva lo básico; con la barra, las pestañas y la bandeja.
+        boolean wheel = BarSettings.circuitWheel(this);
+        java.util.Arrays.fill(circuitTabs, null);
+        if (!wheel) circuitRow.addView(sep(false));
+        for (int g2 = 0; g2 < CIRCUIT_GROUPS.length && !wheel; g2++) {
             int group = g2;
             TextView tab = new TextView(this);
             tab.setText(CIRCUIT_GROUPS[g2]);
@@ -1161,18 +2091,20 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         }
         circuitRow.addView(sep(false));
         circuitRow.addView(icon(IconView.SLIDERS, "Nombres y tamaño de los componentes", v -> circuitSettings()));
-        circuitRow.addView(sep(false));
-        // El simulador: resolver, medir y ver los resultados (solo en pantalla, nunca se exporta).
-        simButton = icon(IconView.PLAY, "Simular el circuito de la página", v -> toggleSimulation());
-        circuitRow.addView(simButton);
-        meterButton = icon(IconView.SEARCH, "Medidor: toca un nodo, dos nodos o un componente", v -> {
-            if (!ink.isSimulating()) toggleSimulation();
-            setTool(ink.tool == InkView.METER ? InkView.SHAPE : InkView.METER);
-            if (ink.tool == InkView.METER) hintOnce("meterHint", "Medidor: toca un nodo para su voltaje, otro para la diferencia, o un componente para V, I y P. Un interruptor se abre o cierra");
-        });
-        circuitRow.addView(meterButton);
-        resultsButton = icon(IconView.CHART, "Resultados: tabla y pasos de la solución", v -> showResults(0));
-        circuitRow.addView(resultsButton);
+        // Simulador apagado por ahora: el código sigue (Circuit, CircuitView, toggleSimulation…),
+        // sólo no hay botones para entrar. Para volver a ponerlo, descomentar esto.
+        // circuitRow.addView(sep(false));
+        // // El simulador: resolver, medir y ver los resultados (solo en pantalla, nunca se exporta).
+        // simButton = icon(IconView.PLAY, "Simular el circuito de la página", v -> toggleSimulation());
+        // circuitRow.addView(simButton);
+        // meterButton = icon(IconView.SEARCH, "Medidor: toca un nodo, dos nodos o un componente", v -> {
+        //     if (!ink.isSimulating()) toggleSimulation();
+        //     setTool(ink.tool == InkView.METER ? InkView.SHAPE : InkView.METER);
+        //     if (ink.tool == InkView.METER) hintOnce("meterHint", "Medidor: toca un nodo para su voltaje, otro para la diferencia, o un componente para V, I y P. Un interruptor se abre o cierra");
+        // });
+        // circuitRow.addView(meterButton);
+        // resultsButton = icon(IconView.CHART, "Resultados: tabla y pasos de la solución", v -> showResults(0));
+        // circuitRow.addView(resultsButton);
         styleCircuitTabs();
         // En una tablet pequeña no caben todos: el dock se desliza.
         circuitDock = new HorizontalScrollView(this);
@@ -1180,7 +2112,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         LinearLayout twoRows = new LinearLayout(this);
         twoRows.setOrientation(LinearLayout.VERTICAL);
         twoRows.setGravity(Gravity.CENTER_HORIZONTAL);
-        twoRows.addView(circuitParts, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
+        if (!wheel) twoRows.addView(circuitParts, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
         twoRows.addView(circuitRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 46)));
         circuitDock.addView(twoRows, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         circuitDock.setVisibility(View.GONE);
@@ -1606,7 +2538,52 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         }
         tiles.add(new OptionDock.Tile(glyph(IconView.PLUS), "Crear lápiz", false, () -> penEditor(-1)).stays());
         if (mine.length() > 0) tiles.add(new OptionDock.Tile(glyph(IconView.SLIDERS), "Editar mis lápices", false, this::editPens).stays());
+        tiles.add(new OptionDock.Tile(dock.letter("✎"), "Presión: " + PRESSURE_NAMES[ink.pressureMode], false, this::choosePressure).stays());
         dock.tiles("Tipo de lápiz", tiles);
+    }
+
+    private static final String[] PRESSURE_NAMES = {"sin presión", "suave", "normal", "fuerte"};
+
+    /** Cuánto se nota lo que se aprieta el lápiz: de parejo a muy marcado. */
+    private void choosePressure() {
+        String[] what = {"El trazo sale parejo, apriete lo que apriete", "Como antes: la presión se nota poco",
+                "Escribiendo normal ya se nota el grosor", "Muy marcado: rozar es fino, apretar es grueso"};
+        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        for (int m = 0; m < PRESSURE_NAMES.length; m++) {
+            int mode = m;
+            String name = PRESSURE_NAMES[m].substring(0, 1).toUpperCase(java.util.Locale.ROOT) + PRESSURE_NAMES[m].substring(1);
+            tiles.add(new OptionDock.Tile(new PressureSample(this, mode), name, mode == ink.pressureMode, () -> {
+                ink.pressureMode = mode;
+                prefs.edit().putInt("pressureMode", mode).apply();
+                Ui.toast(this, what[mode]);
+            }));
+        }
+        dock.tiles("Presión del lápiz", tiles);
+    }
+
+    /** Un trazo de muestra que va de rozar a apretar, con la curva de ese modo. */
+    private static final class PressureSample extends View {
+        private final int mode;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        PressureSample(android.content.Context c, int mode) {
+            super(c);
+            this.mode = mode;
+            paint.setColor(fg);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), x0 = w * 0.12f, x1 = w * 0.88f, n = 24, max = h * 0.16f;
+            for (int i = 0; i < n; i++) {
+                float t0 = i / n, t1 = (i + 1) / n;
+                float p = InkView.pressureCurve(0.05f + 0.6f * (t0 + t1) / 2, mode);
+                paint.setStrokeWidth(Ink.pressureWidth(max, p));
+                float ya = h / 2 + (float) Math.sin(t0 * Math.PI * 2) * h * 0.18f, yb = h / 2 + (float) Math.sin(t1 * Math.PI * 2) * h * 0.18f;
+                c.drawLine(x0 + (x1 - x0) * t0, ya, x0 + (x1 - x0) * t1, yb, paint);
+            }
+        }
     }
 
     private org.json.JSONArray myPens() {
@@ -1786,12 +2763,16 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
 
         @Override
         protected void onDraw(Canvas c) {
-            float h = getHeight(), w = h * Ink.W / Ink.H, k = h / Ink.H;
+            // Las plantillas horizontales se enseñan acostadas.
+            boolean wide = Ink.landscapeTemplate(background);
+            float sw = wide ? Ink.H : Ink.W, sh = wide ? Ink.W : Ink.H;
+            float k = Math.min(getWidth() / sw, getHeight() / sh), w = sw * k, h = sh * k;
             c.save();
-            c.translate((getWidth() - w) / 2, 0);
+            c.translate((getWidth() - w) / 2, (getHeight() - h) / 2);
             c.clipRect(0, 0, w, h);
             c.drawRect(0, 0, w, h, paper);
             c.scale(k, k);
+            renderer.setSheet(wide);
             renderer.drawBackground(c, background, k * 0.6f);
             c.restore();
         }
@@ -2030,12 +3011,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     private void chooseTemplate() {
         Ink.Page p = ink.visiblePage();
         if (p == null) return;
-        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        for (int i = 0; i < BACKGROUNDS.length; i++) {
-            String bg = BACKGROUNDS[i];
-            tiles.add(new OptionDock.Tile(new TemplateSample(this, bg), BACKGROUND_NAMES[i], bg.equals(p.background), () -> ink.setBackground(bg)));
-        }
-        dock.tiles("Plantilla de la página " + (index + 1), tiles);
+        pickBackground(this, dock, "Plantilla de la página " + (index + 1), p.background, ink::setBackground);
     }
 
     /** Selector de color a medida: anillo de tonos y triángulo, como en Krita. */
@@ -2231,6 +3207,11 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
 
     @Override
     public void onNoteRequest(int page, Ink.Note item, float x, float y) {
+        noteDialog(page, item, x, y, null);
+    }
+
+    /** Escribir o cambiar una nota; `after`, al guardarla o borrarla (el libro la vuelve a dibujar). */
+    private void noteDialog(int page, Ink.Note item, float x, float y, Runnable after) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = Ui.dp(this, 18);
@@ -2263,10 +3244,16 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             swatches.addView(dot, lp);
         }
         box.addView(swatches);
-        OptionDock.Action save = new OptionDock.Action("Guardar", true, () -> ink.putNote(page, item, x, y, field.getText().toString(), chosen[0]));
+        OptionDock.Action save = new OptionDock.Action("Guardar", true, () -> {
+            ink.putNote(page, item, x, y, field.getText().toString(), chosen[0]);
+            if (after != null) after.run();
+        });
         OptionDock.Action cancel = new OptionDock.Action("Cancelar", false, null);
         if (item != null) {
-            dock.show("Nota", box, new OptionDock.Action("Borrar", false, () -> ink.putNote(page, item, x, y, "", chosen[0])), cancel, save);
+            dock.show("Nota", box, new OptionDock.Action("Borrar", false, () -> {
+                ink.putNote(page, item, x, y, "", chosen[0]);
+                if (after != null) after.run();
+            }), cancel, save);
         } else {
             dock.show("Nota nueva", box, cancel, save);
         }
@@ -2417,6 +3404,8 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             radial = null;
             return;
         }
+        // Con «Barra de abajo» en Personalizar, los componentes salen de la bandeja, no de la rueda.
+        if (!BarSettings.circuitWheel(this)) return;
         radial = new RadialMenu(this, radialGroups(), sx, sy, paperDark, new RadialMenu.Listener() {
             @Override
             public void onPick(int kind) {
@@ -2444,7 +3433,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     /** La unidad que pone el componente. */
     private static String unitOf(int kind) {
         switch (kind) {
-            case ShapeTools.RESISTOR: case ShapeTools.VAR_RESISTOR: case ShapeTools.LAMP: case ShapeTools.MOTOR: return "Ω";
+            case ShapeTools.RESISTOR: case ShapeTools.VAR_RESISTOR: case ShapeTools.LAMP: case ShapeTools.MOTOR: case ShapeTools.IMPEDANCE: return "Ω";
             case ShapeTools.CAPACITOR: case ShapeTools.POLAR_CAP: case ShapeTools.CRYSTAL: return "F";
             case ShapeTools.INDUCTOR: return "H";
             case ShapeTools.VOLTAGE: case ShapeTools.BATTERY: case ShapeTools.AC: case ShapeTools.ZENER: return "V";
@@ -2489,10 +3478,19 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         final String id = component.id;
         final String name = nv[0];
         boolean ac = kind == ShapeTools.AC;
+        // Impedancia: dos campos, en rectangular (R + jX) o en polar (|Z| ∠θ).
+        boolean z = kind == ShapeTools.IMPEDANCE;
         Circuit.Value v0 = Circuit.parse(nv[1]);
+        boolean[] polar = {z && nv[1].contains("∠")};
         // Campos: 0 valor, 1 fase, 2 frecuencia. {número, prefijo}
-        String[][] fields = {engineering(v0.value), {v0.angle == 0 ? "" : new java.math.BigDecimal(v0.angle).stripTrailingZeros().toPlainString(), ""},
+        String[][] fields = {engineering(v0.value), {v0.angle == 0 ? "" : plain(v0.angle), ""},
                 engineering(v0.freq)};
+        if (z && !polar[0] && v0.has()) {
+            // En rectangular: parte real y parte imaginaria.
+            Circuit.Cx c = Circuit.Cx.polar(v0.value, v0.angle);
+            fields[0] = engineering(Math.abs(c.re) < 1e-12 ? 0 : c.re);
+            fields[1] = Math.abs(c.im) < 1e-12 ? new String[] {"", ""} : engineering(c.im);
+        }
         int[] field = {0};
         boolean[] closedSw = {Circuit.closed(new Circuit.Part(id, spec, nv[0], nv[1]))};
         int dark = paperDark ? 1 : 0;
@@ -2516,7 +3514,12 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             Ink.Stroke now = ink.strokeById(page, id);
             if (now != null) textValueDialog(page, now, nv[0] + (nv[1].isEmpty() ? "" : "\n" + nv[1]));
         });
-        head.addView(title);
+        title.setBackground(press(keyBg, 10));
+        title.setText((name.isEmpty() ? "Nombre" : name) + "  ✎");
+        title.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.rightMargin = Ui.dp(this, 8);
+        head.addView(title, tlp);
         String kindName = "";
         for (int i = 0; i < CIRCUIT_KINDS.length; i++) if (CIRCUIT_KINDS[i] == kind) kindName = CIRCUIT_NAMES[i];
         head.addView(Ui.text(this, kindName, 12, dark == 1 ? 0xFF9CA3AF : 0xFF6B7280, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -2542,6 +3545,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         String[] PREFIXES = {"p", "n", "µ", "m", "k", "M"};
         java.util.function.Supplier<String> value = () -> {
             if (sw) return closedSw[0] ? "cerrado" : "abierto";
+            if (z) return impedanceText(fields, polar[0]);
             String n0 = fields[0][0];
             if (n0.isEmpty() || n0.equals("-")) return "";
             StringBuilder b = new StringBuilder(n0).append(' ').append(fields[0][1]).append(unit);
@@ -2549,22 +3553,58 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             if (ac && !fields[2][0].isEmpty()) b.append(' ').append(fields[2][0]).append(' ').append(fields[2][1]).append("Hz");
             return b.toString();
         };
+        // Cómo queda en la hoja, mientras se escribe: «R1 = 4.7 kΩ».
+        TextView preview = Ui.text(this, "", 13, dark == 1 ? 0xFF9CA3AF : 0xFF475569, false);
+        preview.setSingleLine(true);
+        preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        preview.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), 0);
+        // Valores típicos del campo que se está escribiendo: un toque y listo.
+        LinearLayout quick = new LinearLayout(this);
+        HorizontalScrollView quickScroll = new HorizontalScrollView(this);
+        quickScroll.setHorizontalScrollBarEnabled(false);
+        quickScroll.addView(quick);
+        String[] tabNames = z ? new String[] {"R (real)", "jX (imag.)"} : new String[] {"Valor", "Fase ∠", "Frecuencia"};
         refresh[0] = () -> {
             String[] f = fields[field[0]];
-            String u = field[0] == 1 ? "°" : field[0] == 2 ? "Hz" : unit;
-            display.setText(sw ? (closedSw[0] ? "Cerrado" : "Abierto") : (f[0].isEmpty() ? "0" : f[0]) + " " + f[1] + u);
+            // Un ángulo no lleva prefijo: la fase de la alterna o el ángulo de Z en polar.
+            boolean angle = field[0] == 1 && (ac || (z && polar[0]));
+            String u = angle ? "°" : field[0] == 2 ? "Hz" : unit;
+            String j = z && !polar[0] && field[0] == 1 ? "j" : "";
+            display.setText(sw ? (closedSw[0] ? "Cerrado" : "Abierto") : j + (f[0].isEmpty() ? "0" : f[0]) + " " + f[1] + u);
             for (int i = 0; i < prefixKeys.size(); i++) {
                 boolean on = PREFIXES[i].equals(f[1]);
                 prefixKeys.get(i).setBackground(press(on ? 0xFF0F766E : (dark == 1 ? 0xFF134E4A : 0xFFE6F4F1), 10));
                 prefixKeys.get(i).setTextColor(on ? 0xFFFFFFFF : (dark == 1 ? 0xFF99F6E4 : 0xFF0F766E));
-                prefixKeys.get(i).setEnabled(field[0] != 1);
-                prefixKeys.get(i).setAlpha(field[0] == 1 ? 0.35f : 1);
+                prefixKeys.get(i).setEnabled(!angle);
+                prefixKeys.get(i).setAlpha(angle ? 0.35f : 1);
+            }
+            if (z) {
+                tabNames[0] = polar[0] ? "|Z| (módulo)" : "R (real)";
+                tabNames[1] = polar[0] ? "Ángulo ∠θ" : "jX (imag.)";
             }
             for (int i = 0; i < fieldTabs.size(); i++) {
                 boolean on = i == field[0];
+                if (i < tabNames.length) fieldTabs.get(i).setText(tabNames[i]);
                 fieldTabs.get(i).setBackground(Ui.round(on ? (dark == 1 ? 0xFFE5E7EB : 0xFF0F172A) : keyBg, Ui.dp(this, 10)));
                 fieldTabs.get(i).setTextColor(on ? (dark == 1 ? 0xFF0F172A : 0xFFFFFFFF) : text);
             }
+            String shown = value.get();
+            preview.setText((name.isEmpty() ? "" : name + " = ") + (shown.isEmpty() ? "sin valor todavía" : shown));
+            quick.removeAllViews();
+            for (String q : quickValues(kind, field[0], polar[0])) {
+                TextView c = calcKey(q + (q.matches(".*[0-9]$|.*[pnµmkM]$") ? (field[0] == 2 ? "Hz" : angle ? "°" : unit == null ? "" : unit) : ""),
+                        dark == 1 ? 0xFF1E3A36 : 0xFFF0FDFA, dark == 1 ? 0xFF99F6E4 : 0xFF0F766E, 0, 32, 13, () -> {
+                    String num = q.replaceAll("[pnµmkM]$", ""), pre = q.substring(num.length());
+                    fields[field[0]][0] = num;
+                    fields[field[0]][1] = pre;
+                    refresh[0].run();
+                });
+                c.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+                LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 32));
+                qlp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+                quick.addView(c, qlp);
+            }
+            quickScroll.setVisibility(quick.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         };
         Runnable done = () -> {
             closeCalc(false);
@@ -2573,14 +3613,14 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         };
         calcCommit = done;
 
-        if (ac) {
-            // Alterna: valor, fase y frecuencia.
+        if (ac || z) {
+            // Alterna: valor, fase y frecuencia. Impedancia: real e imaginaria (o módulo y ángulo).
             LinearLayout tabs = new LinearLayout(this);
-            String[] tn = {"Valor", "Fase ∠", "Frecuencia"};
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < tabNames.length; i++) {
                 int which = i;
-                TextView t = Ui.text(this, tn[i], 13, text, true);
+                TextView t = Ui.text(this, tabNames[i], 13, text, true);
                 t.setGravity(Gravity.CENTER);
+                t.setSingleLine(true);
                 t.setOnClickListener(v -> {
                     field[0] = which;
                     refresh[0].run();
@@ -2590,11 +3630,39 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
                 tabs.addView(t, lp);
                 fieldTabs.add(t);
             }
+            if (z) {
+                // Pasar de rectangular a polar (y al revés) sin perder el valor.
+                TextView swap = calcKey("⇄", keyBg, text, 0, 34, 15, () -> {
+                    Circuit.Cx c = impedanceOf(fields, polar[0]);
+                    polar[0] = !polar[0];
+                    if (c == null) {
+                        fields[0] = new String[] {"", ""};
+                        fields[1] = new String[] {"", ""};
+                    } else if (polar[0]) {
+                        fields[0] = engineering(c.abs());
+                        fields[1] = new String[] {c.abs() < 1e-15 ? "" : plain(Math.round(c.deg() * 100) / 100.0), ""};
+                    } else {
+                        fields[0] = engineering(Math.abs(c.re) < 1e-12 ? 0 : c.re);
+                        fields[1] = Math.abs(c.im) < 1e-12 ? new String[] {"", ""} : engineering(c.im);
+                    }
+                    refresh[0].run();
+                });
+                swap.setContentDescription("Cambiar entre rectangular y polar");
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 34));
+                lp.setMargins(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 2));
+                tabs.addView(swap, lp);
+            }
             card.addView(tabs);
         }
+        if (!sw) card.addView(preview);
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56));
         dl.topMargin = Ui.dp(this, 6);
         card.addView(display, dl);
+        if (!sw) {
+            LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ql.topMargin = Ui.dp(this, 8);
+            card.addView(quickScroll, ql);
+        }
 
         if (sw) {
             // Un interruptor: abierto o cerrado, sin números.
@@ -2664,6 +3732,19 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             gl.topMargin = Ui.dp(this, 4);
             card.addView(grid, gl);
         }
+        // Guardar y seguir con el próximo componente de la hoja, sin cerrar y volver a tocar.
+        Ink.Stroke following = nextComponent(page, id);
+        if (following != null) {
+            String nextId = following.id;
+            TextView next = calcKey("Guardar y siguiente  ›", keyBg, text, 0, 40, 14, () -> {
+                done.run();
+                Ink.Stroke n = ink.strokeById(page, nextId);
+                if (n != null) openCalc(page, n);
+            });
+            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+            nl.topMargin = Ui.dp(this, 6);
+            card.addView(next, nl);
+        }
         refresh[0].run();
 
         // Tocar fuera guarda y cierra (la hoja no recibe ese toque).
@@ -2683,6 +3764,90 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     }
 
     private Runnable calcCommit;
+
+    /** 53.130000 → «53.13». */
+    private static String plain(double v) {
+        return new java.math.BigDecimal(v).round(new java.math.MathContext(6)).stripTrailingZeros().toPlainString();
+    }
+
+    /** El número de un campo de la calculadora ({número, prefijo}), o NaN si está vacío. */
+    private static double fieldValue(String[] f) {
+        if (f[0].isEmpty() || f[0].equals("-") || f[0].equals(".")) return Double.NaN;
+        try {
+            return Double.parseDouble(f[0]) * Circuit.prefix(f[1]);
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+    }
+
+    /** La impedancia escrita en los dos campos (rectangular o polar), o null si no hay nada. */
+    private static Circuit.Cx impedanceOf(String[][] fields, boolean polar) {
+        double a = fieldValue(fields[0]), b = fieldValue(fields[1]);
+        if (Double.isNaN(a) && Double.isNaN(b)) return null;
+        if (Double.isNaN(a)) a = 0;
+        if (Double.isNaN(b)) b = 0;
+        return polar ? Circuit.Cx.polar(a, b) : new Circuit.Cx(a, b);
+    }
+
+    /**
+     * Lo que se escribe en la hoja para una impedancia: «3 + j4 kΩ» o «5 kΩ ∠53.13°»
+     * (lo mismo que entiende Circuit.parse).
+     */
+    private static String impedanceText(String[][] fields, boolean polar) {
+        if (polar) {
+            double m = fieldValue(fields[0]), ang = fieldValue(fields[1]);
+            if (Double.isNaN(m)) return "";
+            String[] e = engineering(m);
+            String s = e[0] + " " + e[1] + "Ω";
+            return Double.isNaN(ang) || ang == 0 ? s : s + " ∠" + plain(ang) + "°";
+        }
+        double re = fieldValue(fields[0]), im = fieldValue(fields[1]);
+        if (Double.isNaN(re) && Double.isNaN(im)) return "";
+        if (Double.isNaN(re)) re = 0;
+        if (Double.isNaN(im)) im = 0;
+        // Un mismo prefijo para las dos partes: «3 + j4 kΩ».
+        String p = engineering(Math.max(Math.abs(re), Math.abs(im)))[1];
+        double k = Circuit.prefix(p);
+        if (im == 0) return plain(re / k) + " " + p + "Ω";
+        String jx = "j" + plain(Math.abs(im) / k);
+        if (re == 0) return (im < 0 ? "-" : "") + jx + " " + p + "Ω";
+        return plain(re / k) + (im < 0 ? " - " : " + ") + jx + " " + p + "Ω";
+    }
+
+    /** Valores típicos para un toque, según el componente y el campo (0 valor, 1 fase/ángulo/imaginaria, 2 frecuencia). */
+    private static String[] quickValues(int kind, int field, boolean polar) {
+        if (field == 2) return new String[] {"50", "60", "1k", "10k"};
+        switch (kind) {
+            case ShapeTools.RESISTOR: case ShapeTools.VAR_RESISTOR:
+                return new String[] {"10", "100", "220", "330", "470", "1k", "2.2k", "4.7k", "10k", "47k", "100k", "1M"};
+            case ShapeTools.LAMP: case ShapeTools.MOTOR: return new String[] {"10", "50", "100", "240"};
+            case ShapeTools.CAPACITOR: case ShapeTools.POLAR_CAP: case ShapeTools.CRYSTAL:
+                return new String[] {"10p", "100p", "1n", "10n", "100n", "1µ", "10µ", "100µ", "1m"};
+            case ShapeTools.INDUCTOR: return new String[] {"1µ", "10µ", "100µ", "1m", "10m", "100m", "1"};
+            case ShapeTools.VOLTAGE: case ShapeTools.BATTERY: return new String[] {"1.5", "3.3", "5", "9", "12", "24"};
+            case ShapeTools.ZENER: return new String[] {"3.3", "5.1", "6.2", "9.1", "12"};
+            case ShapeTools.AC: return field == 1 ? new String[] {"0", "30", "45", "60", "90", "-90"} : new String[] {"5", "10", "120", "170", "220"};
+            case ShapeTools.CURRENT: case ShapeTools.FUSE: return new String[] {"1m", "10m", "100m", "500m", "1", "2"};
+            case ShapeTools.IMPEDANCE:
+                if (polar && field == 1) return new String[] {"0", "30", "45", "60", "90", "-30", "-45", "-90"};
+                return new String[] {"1", "2", "3", "4", "5", "10", "100", "1k"};
+            default: return new String[0];
+        }
+    }
+
+    /** El siguiente componente de la hoja después de `id` (en el orden en que se pusieron), o null. */
+    private Ink.Stroke nextComponent(int page, String id) {
+        Ink.Page p = ink.pageAtIndex(page);
+        if (p == null) return null;
+        int at = -1, n = p.strokes.size();
+        for (int i = 0; i < n; i++) if (p.strokes.get(i).id.equals(id)) at = i;
+        if (at < 0) return null;
+        for (int k = 1; k < n; k++) {
+            Ink.Stroke s = p.strokes.get((at + k) % n);
+            if (s.shape != null && s.shape.isComponent() && s.shape.kind != ShapeTools.GROUND) return s;
+        }
+        return null;
+    }
 
     /** La burbuja al lado del componente: a su derecha si cabe; si no, a su izquierda. */
     private void repositionCalc(int page, Ink.Stroke component) {
@@ -2917,6 +4082,8 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         tiles.add(new OptionDock.Tile(glyph(IconView.FILE), "Exportar PDF", false, this::exportPdfPicker));
         tiles.add(new OptionDock.Tile(glyph(IconView.PAGES), "Ordenar páginas", false, this::pageManager).stays());
         tiles.add(new OptionDock.Tile(glyph(IconView.PAGE), "Plantilla", false, this::chooseTemplate).stays());
+        boolean wide = visible != null && visible.landscape;
+        tiles.add(new OptionDock.Tile(dock.letter("↻"), wide ? "Hoja de pie" : "Hoja horizontal", false, ink::toggleLandscape));
         tiles.add(new OptionDock.Tile(glyph(IconView.MOON), paperDark ? "Hoja clara" : "Hoja oscura", paperDark, this::togglePaper));
         tiles.add(new OptionDock.Tile(glyph(IconView.PEN), "Botones del lápiz", false, this::penButtons).stays());
         boolean full = Ui.fullscreen(this);
@@ -2951,6 +4118,148 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     }
 
     /** Miniaturas de todas las páginas: tocar una la elige; ir, mover, duplicar o borrar. */
+    // ---- Panel de páginas (como en Samsung Notes) ----
+
+    private GlassLayout pagesPanel;
+    private LinearLayout pagesList;
+    private final ArrayList<View> pageCells = new ArrayList<>();
+    private final java.util.concurrent.ExecutorService thumbWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** El botón de páginas abre o cierra una columna de miniaturas al lado; se puede seguir escribiendo. */
+    private void togglePagesPanel() {
+        if (pagesPanel != null) closePagesPanel();
+        else openPagesPanel();
+    }
+
+    private void openPagesPanel() {
+        save();
+        GlassLayout g = new GlassLayout(this, ink, glass, Ui.dp(this, 22));
+        g.setOrientation(LinearLayout.VERTICAL);
+        g.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 10));
+        g.setClickable(true);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(this, "Páginas", 15, fg, true);
+        title.setPadding(Ui.dp(this, 6), 0, 0, 0);
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(icon(IconView.SLIDERS, "Ordenar, duplicar o borrar páginas", v -> {
+            closePagesPanel();
+            pageManager();
+        }), new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+        head.addView(icon(IconView.SIDEBAR, "Cerrar el panel de páginas", v -> closePagesPanel()), new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+        g.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40)));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        pagesList = new LinearLayout(this);
+        pagesList.setOrientation(LinearLayout.VERTICAL);
+        pagesList.setGravity(Gravity.CENTER_HORIZONTAL);
+        scroll.addView(pagesList);
+        g.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        TextView add = Ui.text(this, "＋  Página nueva", 14, fg, true);
+        add.setGravity(Gravity.CENTER);
+        add.setBackground(Ui.round(fg & 0xFFFFFF | 0x1A000000, Ui.dp(this, 12)));
+        add.setOnClickListener(v -> addPageMenu());
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+        alp.topMargin = Ui.dp(this, 8);
+        g.addView(add, alp);
+        // Del lado contrario a los colores, para no taparlos.
+        boolean start = paletteAtEnd();
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(this, 176), ViewGroup.LayoutParams.MATCH_PARENT, start ? Gravity.START : Gravity.END);
+        int m = Ui.dp(this, 12);
+        lp.setMargins(start ? inLeft + m : m, inTop + barH + 2 * m, start ? m : inRight + m, inBottom + m);
+        stage.addView(g, lp);
+        pagesPanel = g;
+        g.setTranslationX((start ? -1 : 1) * Ui.dp(this, 200));
+        g.animate().translationX(0).setDuration(240).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        fillPagesPanel();
+    }
+
+    private void closePagesPanel() {
+        View g = pagesPanel;
+        if (g == null) return;
+        pagesPanel = null;
+        pagesList = null;
+        pageCells.clear();
+        boolean start = paletteAtEnd();
+        g.animate().translationX((start ? -1 : 1) * Ui.dp(this, 200)).setDuration(200).withEndAction(() -> stage.removeView(g)).start();
+    }
+
+    /** Las miniaturas, una debajo de otra, con su número; la que se ve, marcada. */
+    private void fillPagesPanel() {
+        if (pagesList == null) return;
+        pagesList.removeAllViews();
+        pageCells.clear();
+        int w = Ui.dp(this, 132);
+        for (int i = 0; i < notebook.pages.size(); i++) {
+            Ink.Page p = store.page(notebook.pages.get(i));
+            int at = i;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 2));
+            ImageView img = new ImageView(this);
+            android.graphics.drawable.GradientDrawable sheetBg = new android.graphics.drawable.GradientDrawable();
+            sheetBg.setColor(paperDark ? PageRenderer.DARK_SHEET : 0xFFFFFFFF);
+            sheetBg.setStroke(Math.max(1, Ui.dp(this, 1)), paperDark ? 0x33FFFFFF : 0x22000000);
+            img.setBackground(sheetBg);
+            img.setPadding(1, 1, 1, 1);
+            int h = p == null ? Math.round(w * Ink.H / Ink.W) : Math.round(w * p.h() / p.w());
+            cell.addView(img, new LinearLayout.LayoutParams(w, h));
+            TextView n = Ui.text(this, String.valueOf(i + 1), 12, fgMuted, false);
+            n.setGravity(Gravity.CENTER);
+            n.setPadding(0, Ui.dp(this, 3), 0, 0);
+            cell.addView(n);
+            cell.setOnClickListener(v -> ink.scrollToPage(at, true));
+            cell.setOnLongClickListener(v -> {
+                pageOptions(at);
+                return true;
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = Ui.dp(this, 6);
+            pagesList.addView(cell, clp);
+            pageCells.add(cell);
+            if (p != null) {
+                int hh = h;
+                thumbWorker.execute(() -> {
+                    Bitmap b = thumbnail(p, w, hh);
+                    main.post(() -> img.setImageBitmap(b));
+                });
+            }
+        }
+        markPagesPanel();
+    }
+
+    /** Marca en el panel la página que se ve y la deja a la vista. */
+    private void markPagesPanel() {
+        for (int i = 0; i < pageCells.size(); i++) {
+            boolean on = i == index;
+            android.graphics.drawable.GradientDrawable d = Ui.round(on ? (fg & 0xFFFFFF | 0x22000000) : 0, Ui.dp(this, 10));
+            if (on) d.setStroke(Ui.dp(this, 2), 0xFF0F766E);
+            pageCells.get(i).setBackground(d);
+        }
+        if (index >= 0 && index < pageCells.size()) {
+            View cell = pageCells.get(index);
+            cell.post(() -> cell.requestRectangleOnScreen(new android.graphics.Rect(0, 0, cell.getWidth(), cell.getHeight()), false));
+        }
+    }
+
+    /** Dedo quieto sobre una miniatura: lo de esa página. */
+    private void pageOptions(int i) {
+        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        tiles.add(new OptionDock.Tile(glyph(IconView.COPY), "Duplicar", false, () -> {
+            Ink.Page copy = store.duplicatePage(notebook, store.page(notebook.pages.get(i)), i + 1);
+            sync.sendPage(copy);
+            sync.sendNotebook(notebook);
+            loadPages(i + 1);
+        }));
+        tiles.add(new OptionDock.Tile(glyph(IconView.PAGES), "Ordenar páginas", false, () -> {
+            closePagesPanel();
+            pageManager();
+        }).stays());
+        tiles.add(new OptionDock.Tile(glyph(IconView.TRASH), "Borrar", false, () -> confirmDeletePage(i, null)).stays());
+        dock.tiles("Página " + (i + 1), tiles);
+    }
+
     private void pageManager() {
         save();
         final int[] chosen = {index};
@@ -3044,25 +4353,27 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     private Bitmap thumbnail(Ink.Page p, int w, int h) {
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        float k = w / Ink.W;
-        c.scale(k, k);
-        ink.renderer().drawPage(c, p, k, null, null);
+        ink.renderer().drawFitted(c, p, w, h);
         return b;
     }
 
     // ---- Fotos y PDF ----
 
     private void insertMenu() {
-        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        tiles.add(new OptionDock.Tile(glyph(IconView.IMAGE), "Foto de la galería", false, () -> pick("image/*", PICK_IMAGE)));
-        tiles.add(new OptionDock.Tile(glyph(IconView.CAMERA), "Hacer una foto", false, this::takePhoto));
-        tiles.add(new OptionDock.Tile(glyph(IconView.FILE), "PDF", false, () -> pick("application/pdf", PICK_PDF)));
-        if (Native.available()) tiles.add(new OptionDock.Tile(glyph(IconView.SLIDES), "PowerPoint", false, () -> pick(PPTX, PICK_PPTX)));
-        tiles.add(new OptionDock.Tile(glyph(IconView.TABLE), "Hoja de cálculo", false, this::askTableSize).stays());
-        tiles.add(new OptionDock.Tile(glyph(IconView.GRID_DOC), "Texto o Markdown", false, () -> pick("text/*", PICK_TEXT)));
-        tiles.add(new OptionDock.Tile(glyph(IconView.STICKER), "Stickers", false, () -> Stickers.choose(this, dock, 0, this::insertSticker)).stays());
-        tiles.add(new OptionDock.Tile(glyph(IconView.PASTE), "Pegar", false, this::paste));
-        dock.tiles("Insertar", tiles);
+        // Arriba lo de siempre (fotos y PDF); debajo, por grupos y en chico, lo demás.
+        ArrayList<OptionDock.Tile> main = new ArrayList<>();
+        main.add(new OptionDock.Tile(glyph(IconView.IMAGE), "Foto de la galería", false, () -> pick("image/*", PICK_IMAGE)));
+        main.add(new OptionDock.Tile(glyph(IconView.CAMERA), "Hacer una foto", false, this::takePhoto));
+        main.add(new OptionDock.Tile(glyph(IconView.FILE), "PDF", false, () -> pick("application/pdf", PICK_PDF)));
+        main.add(new OptionDock.Tile(glyph(IconView.BOOK_SIDE), "Libro o PDF al lado", false, this::pickSideBook).stays());
+        ArrayList<OptionDock.Tile> sheet = new ArrayList<>();
+        sheet.add(new OptionDock.Tile(glyph(IconView.TABLE), "Hoja de cálculo", false, this::askTableSize).stays());
+        sheet.add(new OptionDock.Tile(glyph(IconView.STICKER), "Stickers", false, () -> Stickers.choose(this, dock, 0, this::insertSticker)).stays());
+        sheet.add(new OptionDock.Tile(glyph(IconView.PASTE), "Pegar", false, this::paste));
+        ArrayList<OptionDock.Tile> files = new ArrayList<>();
+        if (Native.available()) files.add(new OptionDock.Tile(glyph(IconView.SLIDES), "PowerPoint", false, () -> pick(PPTX, PICK_PPTX)));
+        files.add(new OptionDock.Tile(glyph(IconView.GRID_DOC), "Texto o Markdown", false, () -> pick("text/*", PICK_TEXT)));
+        dock.sections("Insertar", main, "En la hoja", sheet, "Otros archivos", files);
     }
 
     /** El sticker como imagen PNG (con transparencia) en la página visible. */
@@ -3259,6 +4570,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         else if (request == SAVE_DOCX) saveWordTo(uri);
         else if (request == PICK_IMAGE) insertImage(uri);
         else if (request == PICK_PDF) importPdf(uri);
+        else if (request == PICK_PDF_SIDE) importPdfBeside(uri);
         else if (request == PICK_PPTX) importDeck(uri);
         else if (request == PICK_TEXT) importText(uri);
     }
@@ -3312,51 +4624,171 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
 
     /** Cada página del PDF, como página nueva con su imagen de fondo para escribir encima. */
     private void importPdf(Uri uri) {
-        Ui.toast(this, "Importando el PDF…");
+        importPdf(uri, null);
+    }
+
+    /** Un PDF como cuaderno nuevo, abierto al lado según van llegando sus páginas. */
+    private void importPdfBeside(Uri uri) {
+        String name = "PDF";
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0).replaceFirst("(?i)\\.pdf$", "");
+        } catch (RuntimeException ignored) {
+            // Sin nombre: «PDF».
+        }
+        Ink.Notebook nb = store.createNotebook(name, 0xFFEF4444);
+        store.saveNotebooks();
+        importPdf(uri, nb);
+    }
+
+    /** `into`: el cuaderno que recibe las páginas (null: este). */
+    private void importPdf(Uri uri, Ink.Notebook into) {
         save();
+        importHint = into != null ? "Puedes seguir escribiendo; el libro se abre al lado con las primeras páginas"
+                : "Puedes seguir escribiendo; las páginas aparecen al final del cuaderno";
+        showImportProgress("Abriendo el PDF…", 0, 0);
         new Thread(() -> {
-            ArrayList<String> assets = new ArrayList<>(), texts = new ArrayList<>();
-            if (!importPdfNative(uri, assets, texts)) {
-                assets.clear();
-                texts.clear();
+            // Las páginas van llegando de a poco: se ven aparecer y se sabe cuánto falta.
+            int[] added = {0};
+            boolean[] first = {true};
+            PdfSink sink = new PdfSink() {
+                final ArrayList<String> assets = new ArrayList<>(), texts = new ArrayList<>();
+
+                @Override
+                public void page(String asset, String text, int done, int total) {
+                    assets.add(asset);
+                    texts.add(text);
+                    added[0]++;
+                    main.post(() -> showImportProgress("Importando el PDF", done, total));
+                    if (assets.size() >= 8 || done == total) flush();
+                }
+
+                @Override
+                public void flush() {
+                    if (assets.isEmpty()) return;
+                    ArrayList<String> a2 = new ArrayList<>(assets), t2 = new ArrayList<>(texts);
+                    assets.clear();
+                    texts.clear();
+                    boolean jump = first[0];
+                    first[0] = false;
+                    main.post(() -> addImportedPages(into, a2, t2, jump));
+                }
+            };
+            boolean ok = importPdfNative(uri, sink);
+            sink.flush();
+            if (!ok && added[0] == 0) {
                 try {
-                    importPdfAndroid(uri, assets, texts);
+                    importPdfAndroid(uri, sink);
+                    sink.flush();
+                    ok = true;
                 } catch (IOException | RuntimeException e) {
-                    main.post(() -> Ui.toast(this, "No se pudo abrir el PDF"));
-                    return;
+                    ok = false;
                 }
             }
-            main.post(() -> addImportedPages(assets, texts, " página importada", " páginas importadas"));
+            int n = added[0];
+            boolean fine = ok;
+            main.post(() -> {
+                hideImportProgress();
+                if (n == 0) Ui.toast(this, "No se pudo abrir el PDF");
+                else if (!fine) Ui.toast(this, "Se importaron " + n + " páginas; el resto del PDF no se pudo leer");
+                else Ui.toast(this, n == 1 ? "1 página importada" : n + " páginas importadas");
+            });
         }).start();
     }
 
-    /** Cada imagen, como página nueva al final y con su texto. */
-    private void addImportedPages(ArrayList<String> assets, ArrayList<String> texts, String one, String many) {
+    /** Recibe las páginas de un PDF a medida que se leen. */
+    private interface PdfSink {
+        void page(String asset, String text, int done, int total);
+
+        void flush();
+    }
+
+    // ---- Tarjeta de progreso (importar) ----
+
+    private GlassLayout importCard;
+    private String importHint = "";
+    private TextView importText;
+    private View importFill;
+
+    /** «Importando el PDF · 34 de 480»: a la vista mientras dura, para que no parezca colgado. */
+    private void showImportProgress(String what, int done, int total) {
+        if (importCard == null) {
+            GlassLayout g = new GlassLayout(this, ink, glass, Ui.dp(this, 18));
+            g.setOrientation(LinearLayout.VERTICAL);
+            g.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 12));
+            importText = Ui.text(this, "", 14, fg, true);
+            g.addView(importText);
+            FrameLayout track = new FrameLayout(this);
+            track.setBackground(Ui.round(fg & 0xFFFFFF | 0x22000000, Ui.dp(this, 3)));
+            importFill = new View(this);
+            importFill.setBackground(Ui.round(0xFF14B8A6, Ui.dp(this, 3)));
+            track.addView(importFill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.dp(this, 300), Ui.dp(this, 6));
+            tlp.topMargin = Ui.dp(this, 8);
+            g.addView(track, tlp);
+            TextView hint = Ui.text(this, importHint, 12, fgMuted, false);
+            hint.setPadding(0, Ui.dp(this, 6), 0, 0);
+            g.addView(hint);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = inTop + barH + Ui.dp(this, 24);
+            root.addView(g, lp);
+            importCard = g;
+        }
+        importText.setText(total > 0 ? what + " · " + done + " de " + total + " páginas" : what);
+        int full = Ui.dp(this, 300);
+        ViewGroup.LayoutParams fl = importFill.getLayoutParams();
+        fl.width = total > 0 ? Math.round(full * done / (float) total) : full / 12;
+        importFill.setLayoutParams(fl);
+    }
+
+    private void hideImportProgress() {
+        View g = importCard;
+        importCard = null;
+        if (g != null) g.animate().alpha(0).setDuration(250).withEndAction(() -> root.removeView(g)).start();
+    }
+
+    /** Cada imagen, como página nueva al final y con su texto. `jump`: ir a la primera (el primer lote). */
+    private void addImportedPages(ArrayList<String> assets, ArrayList<String> texts, boolean jump) {
+        addImportedPages(null, assets, texts, jump);
+    }
+
+    private void addImportedPages(Ink.Notebook into, ArrayList<String> assets, ArrayList<String> texts, boolean jump) {
+        Ink.Notebook target = into != null ? into : notebook;
+        boolean beside = target != notebook;
         // Un cuaderno recién creado para el archivo: su hoja en blanco sobra.
         String blank = null;
-        if (notebook.pages.size() == 1 && !assets.isEmpty()) {
-            Ink.Page only = store.page(notebook.pages.get(0));
+        if (target.pages.size() == 1 && !assets.isEmpty()) {
+            Ink.Page only = store.page(target.pages.get(0));
             if (only != null && only.strokes.isEmpty() && only.items.isEmpty() && only.bgAsset == null) blank = only.id;
         }
-        int first = blank != null ? 0 : notebook.pages.size();
+        int first = blank != null ? 0 : target.pages.size();
+        ArrayList<Ink.Page> made = new ArrayList<>();
         for (int i = 0; i < assets.size(); i++) {
             String a = assets.get(i);
-            Ink.Page p = store.addPage(notebook);
+            Ink.Page p = store.addPage(target);
+            made.add(p);
             p.bgAsset = a;
             p.bgText = texts.get(i);
-            p.background = Ink.PLAIN;
+            p.background = Ink.PLAIN; p.landscape = false;
             store.savePage(p);
             sync.sendAsset(a);
             sync.sendPage(p);
         }
         String gone = blank;
-        if (gone != null && store.deletePage(notebook, gone)) {
+        if (gone != null && store.deletePage(target, gone)) {
             dirty.removeIf(p -> p.id.equals(gone));
             sync.send("{\"t\":\"delete_page\",\"page\":\"" + blank + "\"}");
         }
-        sync.sendNotebook(notebook);
-        loadPages(first);
-        Ui.toast(this, assets.size() + (assets.size() == 1 ? one : many));
+        sync.sendNotebook(target);
+        if (!beside) {
+            loadPages(jump ? first : index);
+        } else if (jump || sideBookNb != target) {
+            store.saveNotebooks();
+            openSideBook(target, 0);
+        } else {
+            // Las hojas nuevas se suman al libro que ya está abierto al lado.
+            sideBookPages.addAll(made);
+            ink.invalidate();
+        }
     }
 
     /** Cada diapositiva, como página con su imagen y sitio para escribir alrededor. */
@@ -3397,7 +4829,10 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             }
             boolean done = ok;
             main.post(() -> {
-                if (done) addImportedPages(assets, texts, " diapositiva importada", " diapositivas importadas");
+                if (done) {
+                    addImportedPages(assets, texts, true);
+                    Ui.toast(this, assets.size() == 1 ? "1 diapositiva importada" : assets.size() + " diapositivas importadas");
+                }
                 else Ui.toast(this, "No se pudo abrir la presentación");
             });
         }).start();
@@ -3409,7 +4844,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     }
 
     /** Con el motor propio: páginas más fieles y, además, su texto. Falso si no se pudo. */
-    private boolean importPdfNative(Uri uri, ArrayList<String> assets, ArrayList<String> texts) {
+    private boolean importPdfNative(Uri uri, PdfSink sink) {
         if (!Native.available()) return false;
         long pdf = 0;
         try (InputStream in = getContentResolver().openInputStream(uri)) {
@@ -3424,10 +4859,10 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
                 if (rgba == null) return false;
                 Bitmap b = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
                 b.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba));
-                assets.add(store.putAsset(b));
+                String asset = store.putAsset(b);
                 b.recycle();
                 String text = Native.pdfText(pdf, i);
-                texts.add(text == null || text.trim().isEmpty() ? null : text);
+                sink.page(asset, text == null || text.trim().isEmpty() ? null : text, i + 1, n);
             }
             return true;
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
@@ -3439,18 +4874,18 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     }
 
     /** Con lo que trae Android: sin texto. */
-    private void importPdfAndroid(Uri uri, ArrayList<String> assets, ArrayList<String> texts) throws IOException {
+    private void importPdfAndroid(Uri uri, PdfSink sink) throws IOException {
         try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "r");
              PdfRenderer pdf = new PdfRenderer(fd)) {
-            for (int i = 0; i < pdf.getPageCount(); i++) {
+            for (int i = 0, n = pdf.getPageCount(); i < n; i++) {
                 try (PdfRenderer.Page page = pdf.openPage(i)) {
                     int w = PDF_WIDTH, h = Math.round(w * page.getHeight() / (float) page.getWidth());
                     Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                     b.eraseColor(Color.WHITE);
                     page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                    assets.add(store.putAsset(b));
-                    texts.add(null);
+                    String asset = store.putAsset(b);
                     b.recycle();
+                    sink.page(asset, null, i + 1, n);
                 }
             }
         }
@@ -3458,12 +4893,46 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
 
     private void exportMenu() {
         ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
+        // Primero, el formato de la app: la otra persona lo abre en Sync Tablet y lo sigue editando.
+        tiles.add(new OptionDock.Tile(glyph(IconView.EXPORT), "Para abrir en Sync Tablet", false, this::shareNotebookFile));
         tiles.add(new OptionDock.Tile(glyph(IconView.PAGES), "PDF: elegir páginas", false, this::exportPdfPicker));
         tiles.add(new OptionDock.Tile(glyph(IconView.FILE), "Cuaderno entero en PDF", false, this::exportPdf));
         tiles.add(new OptionDock.Tile(glyph(IconView.IMAGE), "Esta página como imagen", false, this::exportPng));
         tiles.add(new OptionDock.Tile(glyph(IconView.GRID_DOC), "Textos en Markdown", false, this::exportMarkdown));
         if (Native.available()) tiles.add(new OptionDock.Tile(glyph(IconView.SLIDES), "Cuaderno en PowerPoint", false, this::exportPptx));
-        dock.tiles("Exportar", tiles);
+        dock.tiles("Compartir o exportar", tiles);
+    }
+
+    /**
+     * El cuaderno entero en el formato de Sync Tablet («.synctablet»), en
+     * Descargas/SyncTablet; y compartirlo (WhatsApp, Drive, Quick Share…). Quien lo
+     * recibe lo abre con la app y le sale como cuaderno nuevo, editable.
+     */
+    private void shareNotebookFile() {
+        save();
+        Ink.Notebook n = notebook;
+        new Thread(() -> {
+            String name = NotebookFile.fileName(n);
+            try {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                if (Build.VERSION.SDK_INT >= 29) v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/SyncTablet");
+                Uri uri = getContentResolver().insert(MediaStore.Files.getContentUri("external"), v);
+                if (uri == null) throw new IOException("sin acceso a Descargas");
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new IOException("sin acceso a Descargas");
+                    NotebookFile.write(store, n, out);
+                }
+                main.post(() -> {
+                    Ui.toast(this, "Guardado en Descargas/SyncTablet/" + name);
+                    share(uri, "application/octet-stream");
+                });
+            } catch (IOException | RuntimeException e) {
+                android.util.Log.w("SyncTablet", "compartir cuaderno", e);
+                main.post(() -> Ui.toast(this, "No se pudo preparar el cuaderno para compartir"));
+            }
+        }).start();
     }
 
     /** Una diapositiva por página, con lo escrito encima, en Descargas/SyncTablet. */
@@ -3529,11 +4998,11 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         if (p == null) return;
         int page = index + 1;
         new Thread(() -> {
-            int w = 2000, h = Math.round(w * Ink.H / Ink.W);
+            int w = 2000, h = Math.round(w * p.h() / p.w());
             Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(b);
-            c.scale(w / Ink.W, w / Ink.W);
-            new PageRenderer(this).drawPage(c, p, w / Ink.W, null, null);
+            c.scale(w / p.w(), w / p.w());
+            new PageRenderer(this).drawPage(c, p, w / p.w(), null, null);
             String name = notebook.title.replaceAll("[\\\\/:*?\"<>|]", " ").trim() + " - página " + page + ".png";
             ContentValues v = new ContentValues();
             v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
@@ -3611,15 +5080,19 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         Ui.toast(this, "Creando el PDF…");
         new Thread(() -> {
             PdfDocument doc = new PdfDocument();
-            float pw = 595, ph = 842;
             for (int i = 0; i < notebook.pages.size(); i++) {
                 Ink.Page p = store.page(notebook.pages.get(i));
+                // A4; una hoja acostada sale en A4 apaisado.
+                boolean wide = p != null && p.landscape;
+                float pw = wide ? 842 : 595, ph = wide ? 595 : 842;
                 PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder((int) pw, (int) ph, i + 1).create());
                 Canvas c = page.getCanvas();
-                float k = Math.min(pw / Ink.W, ph / Ink.H);
-                c.translate((pw - Ink.W * k) / 2, (ph - Ink.H * k) / 2);
-                c.scale(k, k);
-                if (p != null) new PageRenderer(this).drawPage(c, p, 1, null, null);
+                if (p != null) {
+                    float k = Math.min(pw / p.w(), ph / p.h());
+                    c.translate((pw - p.w() * k) / 2, (ph - p.h() * k) / 2);
+                    c.scale(k, k);
+                    new PageRenderer(this).drawPage(c, p, 1, null, null);
+                }
                 doc.finishPage(page);
             }
             String name = notebook.title.replaceAll("[\\\\/:*?\"<>|]", " ").trim() + ".pdf";
@@ -3681,12 +5154,15 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
     public void onPageVisible(int i) {
         index = i;
         showTitle();
+        markPagesPanel();
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (dock.isOpen()) dock.close();
+        else if (book != null) closeBook();
+        else if (readBar != null) closeReadBar();
         else if (wordMode) exitWordMode();
         else if (designer != null) closeDesigner();
         else super.onBackPressed();
@@ -3781,7 +5257,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             float h = it.isImage() || it.isTable() ? it.h : new PageRenderer(this).textHeight(it);
             y = Math.max(y, it.y + h + 12);
         }
-        return Math.min(Ink.H - WordKit.MARGIN, y);
+        return Math.min(p.h() - WordKit.MARGIN, y);
     }
 
     private void toggleWordMode() {
@@ -3905,7 +5381,7 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         rb.group("Páginas").button(IconView.PLUS, "Página en\nblanco", () -> {
             saveRichEdit(true);
             Ink.Page p = store.insertPage(notebook, index + 1, false);
-            p.background = Ink.PLAIN;
+            p.background = Ink.PLAIN; p.landscape = false;
             store.savePage(p);
             sync.sendNotebook(notebook);
             sync.sendPage(p);
@@ -3964,7 +5440,8 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             if (x < WordKit.MARGIN + 50) x = WordKit.MARGIN;
             it.x = x;
             it.y = Math.max(16, y - 14);
-            it.w = Math.max(240, Ink.W - WordKit.MARGIN - x);
+            Ink.Page onPage = ink.pageAtIndex(page);
+            it.w = Math.max(240, (onPage != null ? onPage.w() : Ink.W) - WordKit.MARGIN - x);
             it.size = WordKit.BASE_PT * WordKit.PT;
             it.color = 0xFF000000;
             it.rich = "[]";
@@ -4097,7 +5574,8 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
         android.text.Layout l = wordEdit.getLayout();
         if (l == null || wordEdit.isLayoutRequested()) return;
         wordDirty = false;
-        float limit = Ink.H - WordKit.MARGIN - wordItem.y;
+        Ink.Page wp = ink.pageAtIndex(wordPage);
+        float limit = (wp != null ? wp.h() : Ink.H) - WordKit.MARGIN - wordItem.y;
         if (l.getHeight() <= limit || l.getLineCount() < 2) return;
         int line = 0;
         while (line < l.getLineCount() && l.getLineBottom(line) <= limit) line++;
@@ -4234,13 +5712,13 @@ public final class PageActivity extends Activity implements InkView.Listener, Sy
             Ink.Page p;
             if (reuse && at == index) {
                 p = here;
-                p.background = Ink.PLAIN;
+                p.background = Ink.PLAIN; p.landscape = false;
                 p.items.add(wordBox(chunk, base, width));
                 p.version++;
                 store.savePage(p);
             } else {
                 p = store.insertPage(notebook, at, false);
-                p.background = Ink.PLAIN;
+                p.background = Ink.PLAIN; p.landscape = false;
                 p.items.add(wordBox(chunk, base, width));
                 store.savePage(p);
             }

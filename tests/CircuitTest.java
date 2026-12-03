@@ -20,6 +20,16 @@ public class CircuitTest {
     public static void main(String[] a) {
         // Unidades.
         near("4.7 kΩ", Circuit.parse("4.7 kΩ").value, 4700);
+        // Impedancias: rectangular y polar.
+        near("3 + j4 Ω módulo", Circuit.parse("3 + j4 Ω").value, 5);
+        near("3 + j4 Ω ángulo", Circuit.parse("3 + j4 Ω").angle, 53.130102);
+        near("3 - j4 kΩ", Circuit.parse("3 - j4 kΩ").angle, -53.130102);
+        near("3 - j4 kΩ módulo", Circuit.parse("3 - j4 kΩ").value, 5000);
+        near("-j10 Ω", Circuit.parse("-j10 Ω").angle, -90);
+        near("j2.5 Ω", Circuit.parse("j2.5 Ω").value, 2.5);
+        near("5 kΩ ∠30°", Circuit.parse("5 kΩ ∠30°").value, 5000);
+        near("5 kΩ ∠30° ángulo", Circuit.parse("5 kΩ ∠30°").angle, 30);
+        near("sin j sigue igual", Circuit.parse("10 V 60 Hz").value, 10);
         near("4k7", Circuit.parse("4k7").value, 4700);
         near("4,7k", Circuit.parse("4,7k").value, 4700);
         near("10 µF", Circuit.parse("10 µF").value, 10e-6);

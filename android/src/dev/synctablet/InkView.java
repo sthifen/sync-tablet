@@ -91,6 +91,25 @@ final class InkView extends View {
         /** Un toque en la hoja vacía con los circuitos abiertos (sale la rueda). En pantalla: sx, sy. */
         default void onCircuitTap(int page, float x, float y, float sx, float sy) {
         }
+
+        /** El libro de la derecha: un recorte para pegar en la página que se ve. */
+        default void onCompanionCapture(Bitmap crop, String source) {
+        }
+
+        /** El libro de la derecha: cerrarlo, o cambió la hoja que se ve en él. */
+        default void onCompanionClose() {
+        }
+
+        default void onCompanionPage(int page) {
+        }
+
+        /** Tocaron «＋» en las etiquetas: elegir o importar un libro para tener al lado. */
+        default void onCompanionAdd() {
+        }
+
+        /** Tocaron la etiqueta del libro i. */
+        default void onCompanionTab(int i) {
+        }
         /** Con la herramienta de texto sobre una hoja de cálculo: editarla. */
         void onTableRequest(int page, Ink.Item table);
         /** Botón del S Pen pulsado sin tocar la pantalla (doble: dos seguidos). */
@@ -379,7 +398,42 @@ final class InkView extends View {
         if (page == null || (bg.equals(page.background) && page.bgAsset == null)) return;
         String old = page.toJson();
         page.background = bg;
+        // Bode en una hoja: la magnitud y la fase sueltas van acostadas; las dos juntas, de pie.
+        boolean turn = (Ink.landscapeTemplate(bg) && !page.landscape) || (Ink.portraitTemplate(bg) && page.landscape);
+        if (turn) page.landscape = !page.landscape;
         commitSnapshot(page, old);
+        if (turn) refit();
+    }
+
+    /** Gira la hoja que se ve: de pie ↔ acostada. Lo escrito no se mueve; lo que quede fuera se mete dentro. */
+    void toggleLandscape() {
+        Ink.Page page = visiblePage();
+        if (page == null) return;
+        String old = page.toJson();
+        page.landscape = !page.landscape;
+        float w = page.w(), h = page.h();
+        for (int i = 0; i < page.strokes.size(); i++) {
+            Ink.Stroke st = page.strokes.get(i);
+            float dx = st.maxX > w ? Math.max(-st.minX, w - st.maxX) : 0, dy = st.maxY > h ? Math.max(-st.minY, h - st.maxY) : 0;
+            if (dx != 0 || dy != 0) page.strokes.set(i, st.transformed(0, 0, 1, dx, dy));
+        }
+        for (Ink.Item it : page.items) {
+            float ih = renderer.itemHeight(it);
+            if (it.x + it.w > w) it.x = Math.max(0, w - it.w);
+            if (it.y + ih > h) it.y = Math.max(0, h - ih);
+        }
+        commitSnapshot(page, old);
+        refit();
+    }
+
+    /** Tras cambiar el tamaño de una hoja: reacomodar y seguir viendo la misma página. */
+    private void refit() {
+        laidOut = -1;
+        nodes.clear();
+        if (visible >= 0) pendingScroll = visible;
+        fitted = false;
+        layout();
+        invalidate();
     }
 
     // ---- Cambios con copia de la página (deshacer) ----
@@ -388,6 +442,30 @@ final class InkView extends View {
         page.version++;
         listener.onOp("{\"t\":\"page\",\"page\":" + page.toJson() + "}");
         listener.onEdited(page);
+    }
+
+    /** Un trazo hecho fuera de esta vista (en el modo libro): se guarda, se manda y se puede deshacer. */
+    void addStroke(int index, Ink.Stroke st) {
+        if (index < 0 || index >= pages.size() || st.n == 0) return;
+        Ink.Page page = pages.get(index);
+        String old = page.toJson();
+        page.strokes.add(st);
+        commitSnapshot(page, old);
+    }
+
+    /** Borra los trazos que pasan a menos de `r` de (x, y) en la página `index`. ¿Borró algo? */
+    boolean eraseAt(int index, float x, float y, float r) {
+        if (index < 0 || index >= pages.size()) return false;
+        Ink.Page page = pages.get(index);
+        String old = null;
+        for (int i = page.strokes.size() - 1; i >= 0; i--) {
+            if (!page.strokes.get(i).hits(x, y, r)) continue;
+            if (old == null) old = page.toJson();
+            page.strokes.remove(i);
+        }
+        if (old == null) return false;
+        commitSnapshot(page, old);
+        return true;
     }
 
     /** Ya cambiada la página: mandarla entera y apuntar cómo deshacerlo. */
@@ -425,16 +503,16 @@ final class InkView extends View {
         String old = page.toJson();
         Ink.Item it = new Ink.Item(Ink.newId(), "image");
         it.asset = asset;
-        it.w = Math.min(width, Ink.W - 80);
+        it.w = Math.min(width, page.w() - 80);
         it.h = it.w * bh / Math.max(1, bw);
-        if (it.h > Ink.H - 160) {
-            it.h = Ink.H - 160;
+        if (it.h > page.h() - 160) {
+            it.h = page.h() - 160;
             it.w = it.h * bw / Math.max(1, bh);
         }
         // Centrada en la parte de la hoja que se ve.
         float viewY = (getHeight() / 2f - oy) / scale - pageTop(index);
-        it.x = (Ink.W - it.w) / 2;
-        it.y = Math.max(40, Math.min(Ink.H - it.h - 40, viewY - it.h / 2));
+        it.x = (page.w() - it.w) / 2;
+        it.y = Math.max(40, Math.min(page.h() - it.h - 40, viewY - it.h / 2));
         page.items.add(it);
         commitSnapshot(page, old);
         clearSelection();
@@ -448,7 +526,7 @@ final class InkView extends View {
     /** Centro (en la página que se ve) para colocar algo nuevo de alto h. */
     private float visibleCenterY(int index, float h) {
         float viewY = (getHeight() / 2f - oy) / scale - pageTop(index);
-        return Math.max(40, Math.min(Ink.H - h - 40, viewY - h / 2));
+        return Math.max(40, Math.min(ph(index) - h - 40, viewY - h / 2));
     }
 
     /** Deja seleccionado lo recién insertado, para moverlo o cambiarle el tamaño. */
@@ -469,7 +547,7 @@ final class InkView extends View {
         int index = visible;
         String old = page.toJson();
         float w = shape.aspect >= 1 ? 420 : 420 * shape.aspect, h = w / shape.aspect;
-        float x0 = (Ink.W - w) / 2, y0 = visibleCenterY(index, h);
+        float x0 = (page.w() - w) / 2, y0 = visibleCenterY(index, h);
         ArrayList<Ink.Stroke> made = new ArrayList<>();
         for (int pass = 0; pass < 2; pass++) {
             for (float[] line : pass == 0 ? shape.faint : shape.lines) {
@@ -496,9 +574,9 @@ final class InkView extends View {
         t.cells = new String[rows * cols];
         java.util.Arrays.fill(t.cells, "");
         t.evaluate();
-        t.w = Math.min(Ink.W - 80, cols * 170);
+        t.w = Math.min(page.w() - 80, cols * 170);
         t.h = rows * 56;
-        t.x = (Ink.W - t.w) / 2;
+        t.x = (page.w() - t.w) / 2;
         t.y = visibleCenterY(index, t.h);
         page.items.add(t);
         commitSnapshot(page, old);
@@ -517,7 +595,7 @@ final class InkView extends View {
         t.cols = cols;
         t.cells = cells;
         t.evaluate();
-        t.w = Math.min(Ink.W - t.x - 10, cellW * cols);
+        t.w = Math.min(page.w() - t.x - 10, cellW * cols);
         t.h = cellH * rows;
         commitSnapshot(page, old);
     }
@@ -533,7 +611,7 @@ final class InkView extends View {
         it.size = 28;
         it.color = penColor;
         it.x = 60;
-        it.w = Ink.W - 120;
+        it.w = page.w() - 120;
         it.y = visibleCenterY(index, renderer.itemHeight(it));
         page.items.add(it);
         commitSnapshot(page, old);
@@ -621,7 +699,7 @@ final class InkView extends View {
         boolean moving = false;
         for (int i = 0; i < pages.size(); i++) {
             float y = pageTop(i);
-            if (y > bottom || y + Ink.H < top) continue;
+            if (y > bottom || y + ph(i) < top) continue;
             Circuit.Result r = simResult(i);
             if (r == null) continue;
             onScreenPage(c, i);
@@ -811,6 +889,635 @@ final class InkView extends View {
         return new float[] {ox + (pageLeft(page) + x) * scale, oy + (pageTop(page) + y) * scale};
     }
 
+    /** El cuadro de texto que se está leyendo en voz alta (se resalta); null: ninguno. */
+    private int readingPage = -1;
+    private String readingItem;
+    private final Paint readingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    void setReading(int page, String itemId) {
+        readingPage = page;
+        readingItem = itemId;
+        invalidate();
+    }
+
+    private void drawReading(Canvas c) {
+        if (readingItem == null || readingPage < 0 || readingPage >= pages.size()) return;
+        for (Ink.Item it : pages.get(readingPage).items) {
+            if (!readingItem.equals(it.id)) continue;
+            onScreenPage(c, readingPage);
+            readingPaint.setColor(0x2E14B8A6);
+            float h = renderer.itemHeight(it);
+            c.drawRoundRect(new RectF(it.x - 10, it.y - 8, it.x + it.w + 10, it.y + h + 8), 12, 12, readingPaint);
+            c.restore();
+            return;
+        }
+    }
+
+    // ---- El libro de la derecha ----
+    //
+    // Otro cuaderno o un PDF como una página más a la derecha del cuaderno: se
+    // acerca y se aleja con él, y va siempre a la vista (sigue al subir y bajar).
+    // Con el dedo encima se pasan sus hojas; «Recortar» pega un pedazo en el cuaderno.
+
+    private List<Ink.Page> companion;
+    private String companionTitle;
+    /** Cuánto se bajó dentro del libro (unidades de hoja). */
+    private float companionScroll;
+    private boolean companionDragging, companionCropping, companionCropDrag;
+    private float companionLastY, cropX0, cropY0, cropX1, cropY1;
+    private int companionDownZone;
+    private static final float COMP_HEAD = 0, COMP_GAP = 0;
+    private final Paint compPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    void setCompanion(String title, List<Ink.Page> book, int page) {
+        companion = book == null || book.isEmpty() ? null : book;
+        companionTitle = title;
+        companionScroll = 0;
+        companionCropping = false;
+        if (companion != null) {
+            for (int i = 0; i < Math.min(page, companion.size()); i++) companionScroll += companion.get(i).h() * (Ink.W / companion.get(i).w()) + COMP_GAP;
+        }
+        refit();
+    }
+
+    boolean hasCompanion() {
+        return companion != null;
+    }
+
+    void startCompanionCrop() {
+        if (companion == null) return;
+        companionCropping = true;
+        invalidate();
+    }
+
+    /** El hueco del libro en el documento: {izquierda, arriba, ancho, alto}. Arriba sigue a la vista. */
+    /**
+     * El hueco del libro: {izquierda, arriba, ancho, alto, donde empieza su texto}.
+     * Ocupa toda la pantalla de alto, pasando bajo la barra como las hojas del
+     * cuaderno; su contenido empieza debajo de la barra.
+     */
+    private float[] companionBox() {
+        float left = colW + 2 * GAP;
+        float top = -oy / scale;
+        float h = getHeight() / scale;
+        return new float[] {left, top, Ink.W, h, (topInset + margin() - oy) / scale};
+    }
+
+    /** Lo que se ve del libro debajo de la barra (para saber hasta dónde se puede bajar). */
+    private float companionView() {
+        return (getHeight() - topInset - 2 * margin()) / scale;
+    }
+
+    /** Alto de una hoja del libro dibujada a lo ancho de la columna. */
+    private float compPageH(int i) {
+        Ink.Page p = companion.get(i);
+        return p.h() * (Ink.W / p.w());
+    }
+
+    private float companionLength() {
+        float total = 0;
+        for (int i = 0; i < companion.size(); i++) total += compPageH(i) + COMP_GAP;
+        return total;
+    }
+
+    /** La hoja del libro que se ve arriba. */
+    private int companionPage() {
+        float y = 0;
+        for (int i = 0; i < companion.size(); i++) {
+            y += compPageH(i) + COMP_GAP;
+            if (y > companionScroll + 40) return i;
+        }
+        return companion.size() - 1;
+    }
+
+    private void drawCompanion(Canvas c) {
+        if (companion == null) return;
+        float[] b = companionBox();
+        float bottom = b[1] + b[3];
+        float start = b[4] - companionScroll;
+        float top = Math.max(b[1], start);
+        float end = Math.min(bottom, start + companionLength());
+        c.save();
+        c.translate(ox, oy);
+        c.scale(scale, scale);
+        // Una sola hoja larga: las páginas del libro van pegadas, sin cortes.
+        c.drawRect(b[0] + 3, top + 5, b[0] + b[2] + 3, end + 5, shade);
+        compPaint.setShader(null);
+        compPaint.setStyle(Paint.Style.FILL);
+        compPaint.setColor(desk != DESK ? PageRenderer.DARK_SHEET : 0xFFFFFFFF);
+        c.drawRect(b[0], top, b[0] + b[2], end, compPaint);
+        c.clipRect(b[0], top, b[0] + b[2], end);
+        float y = start;
+        for (int i = 0; i < companion.size(); i++) {
+            float h = compPageH(i);
+            if (y > bottom) break;
+            if (y + h >= top) {
+                Ink.Page p = companion.get(i);
+                float k = Ink.W / p.w();
+                c.save();
+                c.translate(b[0], y);
+                c.scale(k, k);
+                c.clipRect(0, 0, p.w(), p.h());
+                renderer.drawPage(c, p, scale * k, null, null);
+                c.restore();
+            }
+            y += h;
+        }
+        if (companionCropping && companionCropDrag) {
+            RectF r = new RectF(Math.min(cropX0, cropX1), Math.min(cropY0, cropY1), Math.max(cropX0, cropX1), Math.max(cropY0, cropY1));
+            compPaint.setColor(0x2214B8A6);
+            c.drawRect(r, compPaint);
+            compPaint.setColor(0xFF14B8A6);
+            compPaint.setStyle(Paint.Style.STROKE);
+            compPaint.setStrokeWidth(3 / scale * density);
+            c.drawRect(r, compPaint);
+            compPaint.setStyle(Paint.Style.FILL);
+        }
+        c.restore();
+        drawCompanionControls(c, b);
+        drawCompanionTabs(c, b);
+    }
+
+    // Botones del libro, en la pantalla (no crecen con el zoom): página, Recortar y cerrar.
+    private final RectF compPageChip = new RectF(), compCropBtn = new RectF(), compCloseBtn = new RectF(), compTab = new RectF();
+    private boolean compControlsShown, compTabToBook;
+
+    private void drawCompanionControls(Canvas c, float[] b) {
+        compControlsShown = false;
+        float d = density, w = getWidth();
+        float sx0 = ox + b[0] * scale, sx1 = ox + (b[0] + b[2]) * scale;
+        if (sx1 < 140 * d || sx0 > w - 140 * d) return;
+        compControlsShown = true;
+        float right = Math.min(sx1, w) - 10 * d, y0 = topInset + margin() + 10 * d, hgt = 36 * d;
+        compPaint.setTextSize(14 * d);
+        compPaint.setFakeBoldText(true);
+        compPaint.setTextAlign(Paint.Align.CENTER);
+        compCloseBtn.set(right - hgt, y0, right, y0 + hgt);
+        String crop = companionCropping ? "Cancelar" : "Recortar";
+        float cw = compPaint.measureText(crop) + 28 * d;
+        compCropBtn.set(compCloseBtn.left - 6 * d - cw, y0, compCloseBtn.left - 6 * d, y0 + hgt);
+        String pg = (companionPage() + 1) + " / " + companion.size();
+        float pw = compPaint.measureText(pg) + 24 * d;
+        compPageChip.set(compCropBtn.left - 6 * d - pw, y0, compCropBtn.left - 6 * d, y0 + hgt);
+        compPaint.setColor(0xCC1F2937);
+        c.drawRoundRect(compPageChip, hgt / 2, hgt / 2, compPaint);
+        c.drawRoundRect(compCloseBtn, hgt / 2, hgt / 2, compPaint);
+        compPaint.setColor(companionCropping ? 0xFFF59E0B : 0xFF14B8A6);
+        c.drawRoundRect(compCropBtn, hgt / 2, hgt / 2, compPaint);
+        float base = y0 + hgt / 2 + 5 * d;
+        compPaint.setColor(0xFFFFFFFF);
+        c.drawText(pg, compPageChip.centerX(), base, compPaint);
+        c.drawText("✕", compCloseBtn.centerX(), base, compPaint);
+        compPaint.setColor(0xFF042F2E);
+        c.drawText(crop, compCropBtn.centerX(), base, compPaint);
+        if (companionCropping) {
+            compPaint.setFakeBoldText(false);
+            compPaint.setColor(0xCC1F2937);
+            String hint = "Marca con el dedo el pedazo para pegarlo";
+            float hw = compPaint.measureText(hint) + 28 * d;
+            float cx = (Math.max(sx0, 0) + Math.min(sx1, w)) / 2;
+            RectF r = new RectF(cx - hw / 2, y0 + hgt + 8 * d, cx + hw / 2, y0 + 2 * hgt + 8 * d);
+            c.drawRoundRect(r, hgt / 2, hgt / 2, compPaint);
+            compPaint.setColor(0xFFFFFFFF);
+            c.drawText(hint, r.centerX(), r.centerY() + 5 * d, compPaint);
+        }
+        compPaint.setFakeBoldText(false);
+        compPaint.setTextAlign(Paint.Align.LEFT);
+    }
+
+    /** Si el libro está fuera de la vista, una pestaña al borde para ir a él (y de vuelta al cuaderno). */
+    private void drawCompanionTabs(Canvas c, float[] b) {
+        compTab.setEmpty();
+        float d = density, w = getWidth();
+        float sx0 = ox + b[0] * scale, sx1 = ox + (b[0] + b[2]) * scale;
+        float colRight = ox + colW * scale;
+        String label;
+        if (colRight < 40 * d && sx1 > w / 2) {
+            compTabToBook = false;
+            label = "‹  Cuaderno";
+        } else {
+            return;
+        }
+        compPaint.setTextSize(14 * d);
+        compPaint.setFakeBoldText(true);
+        float tw = compPaint.measureText(label) + 28 * d, th = 40 * d;
+        // A la izquierda va arriba: en medio está la paleta de colores.
+        float cy = compTabToBook ? getHeight() / 2f : topInset + margin() + 30 * d;
+        if (compTabToBook) compTab.set(w - tw, cy - th / 2, w + th, cy + th / 2);
+        // Pasada la paleta de colores, que va pegada a la izquierda.
+        else compTab.set(64 * d, cy - th / 2, 64 * d + tw, cy + th / 2);
+        compPaint.setColor(0xE61F2937);
+        c.drawRoundRect(compTab, th / 2, th / 2, compPaint);
+        compPaint.setColor(0xFFFFFFFF);
+        compPaint.setTextAlign(Paint.Align.LEFT);
+        c.drawText(label, compTab.left + 14 * d, cy + 5 * d, compPaint);
+        compPaint.setFakeBoldText(false);
+    }
+
+    // Etiquetas de los libros: en el borde derecho, una por libro y «＋» para otro.
+    // Sólo cuando se piden con el botón del libro; escondidas no estorban al escribir.
+    private boolean tabsOn;
+    private String[] tabTitles = new String[0];
+    private int[] tabColors = new int[0];
+    private int tabActive = -1, tabDown = -2;
+    private RectF[] tabRects = new RectF[0];
+
+    private Bitmap[] tabCovers = new Bitmap[0];
+
+    void setBookTabs(boolean on, String[] titles, int[] colors, int active, Bitmap[] covers) {
+        tabCovers = covers;
+        tabsOn = on;
+        tabTitles = titles;
+        tabColors = colors;
+        tabActive = active;
+        invalidate();
+    }
+
+    /** Lleva la vista al libro de la derecha. */
+    void slideToBook() {
+        if (companion != null) slideTo(true);
+    }
+
+    // Escondidas, salen al acercar el S Pen al borde derecho, como el Dock de macOS:
+    // todo se mueve suave (cada cuadro se acerca a su meta), las portadas cercanas al
+    // lápiz crecen y empujan a las vecinas, y la que queda debajo enseña su nombre.
+    private float tabReveal, tabRevealGoal, tabMagnify, tabMagnifyGoal, tabPenY = -1;
+    private float[] tabOpen = new float[0];
+    private int tabHover = -1;
+    private long tabFrameAt;
+    private final Runnable tabHide = () -> {
+        tabHover = -1;
+        tabMagnifyGoal = 0;
+        tabRevealGoal = 0;
+        invalidate();
+    };
+
+    /** Se acerca a la meta con un resorte suave (tau: cuánto tarda, en ms). ¿Ya llegó? */
+    private static float ease(float now, float goal, float dt, float tau) {
+        float k = 1 - (float) Math.exp(-dt / tau);
+        float v = now + (goal - now) * k;
+        return Math.abs(goal - v) < 0.002f ? goal : v;
+    }
+
+    /** El S Pen flotando: cerca del borde derecho enseña las etiquetas; sobre una, su nombre. */
+    private void hoverTabs(MotionEvent e) {
+        if (pages.isEmpty()) return;
+        int a = e.getActionMasked();
+        float d = density, x = e.getX(), y = e.getY();
+        if (a == MotionEvent.ACTION_HOVER_EXIT) {
+            // Puede que vaya a tocar una: se quedan un instante.
+            removeCallbacks(tabHide);
+            postDelayed(tabHide, 700);
+            return;
+        }
+        boolean shown = tabReveal > 0.5f;
+        int over = -1;
+        float leftmost = getWidth();
+        for (int i = 0; i < tabRects.length; i++) {
+            RectF r = tabRects[i];
+            if (r == null) continue;
+            leftmost = Math.min(leftmost, r.left);
+            if (shown && y >= r.top - 3 * d && y <= r.bottom + 3 * d && x >= r.left - 20 * d) over = i;
+        }
+        boolean near = x > getWidth() - 44 * d || (shown && x > leftmost - 30 * d && y > tabTop - 30 * d && y < tabBottom + 30 * d);
+        if (near) {
+            removeCallbacks(tabHide);
+            tabHover = over;
+            tabPenY = y;
+            tabMagnifyGoal = 1;
+            tabRevealGoal = 1;
+            invalidate();
+        } else if (tabRevealGoal > 0 || tabHover != -1) {
+            removeCallbacks(tabHide);
+            postDelayed(tabHide, 120);
+        }
+    }
+
+    private float tabTop, tabBottom;
+
+    private void drawAddBookTab(Canvas c) {
+        int n = tabTitles.length + 1;
+        long now = SystemClock.uptimeMillis();
+        float dt = tabFrameAt == 0 ? 16 : Math.min(48, now - tabFrameAt);
+        tabFrameAt = now;
+        float revealGoal = tabsOn ? 1 : tabRevealGoal;
+        tabReveal = ease(tabReveal, revealGoal, dt, revealGoal > tabReveal ? 55 : 70);
+        tabMagnify = ease(tabMagnify, tabMagnifyGoal, dt, 60);
+        if (tabOpen.length != n) tabOpen = new float[n];
+        boolean moving = tabReveal != revealGoal || tabMagnify != tabMagnifyGoal;
+        for (int i = 0; i < n; i++) {
+            float goal = i == tabHover && i < n - 1 ? 1 : 0;
+            tabOpen[i] = ease(tabOpen[i], goal, dt, 65);
+            moving |= tabOpen[i] != goal;
+        }
+        if (pages.isEmpty() || tabReveal <= 0.001f) {
+            tabRects = new RectF[0];
+            tabFrameAt = moving ? tabFrameAt : 0;
+            if (moving) postInvalidateOnAnimation();
+            return;
+        }
+        float d = density, w = getWidth(), th = 44 * d, gap = 8 * d;
+        tabRects = new RectF[n];
+        // Debajo del botón flotante del lápiz, que va a media altura.
+        float baseTop = Math.min(getHeight() * 0.5f, getHeight() - (n * th + (n - 1) * gap) - 90 * d);
+        // Cuánto crece cada una según lo cerca que pase el lápiz (como el Dock).
+        float[] k = new float[n];
+        float total = 0;
+        for (int i = 0; i < n; i++) {
+            float cy = baseTop + i * (th + gap) + th / 2, dist = (cy - tabPenY) / (64 * d);
+            k[i] = 1 + 0.38f * tabMagnify * (float) Math.exp(-dist * dist);
+            total += th * k[i] + (i > 0 ? gap : 0);
+        }
+        float baseTotal = n * th + (n - 1) * gap;
+        float y = baseTop - (total - baseTotal) / 2;
+        tabTop = y;
+        tabBottom = y + total;
+        // Al salir se deslizan desde el borde y aparecen; con una curva que frena al final.
+        float r = tabReveal, slide = 1 - r;
+        compPaint.setStyle(Paint.Style.FILL);
+        compPaint.setTextAlign(Paint.Align.LEFT);
+        for (int i = 0; i < n; i++) {
+            boolean add = i == n - 1, on = i == tabActive;
+            float h = th * k[i], s = k[i];
+            String t = add ? "＋" : tabTitles[i];
+            if (!add && t.length() > 22) t = t.substring(0, 21) + "…";
+            compPaint.setTextSize(13 * d * Math.min(s, 1.15f));
+            compPaint.setFakeBoldText(true);
+            Bitmap cover = !add && i < tabCovers.length ? tabCovers[i] : null;
+            float iconW = (add ? 40 : 52) * d * s;
+            float textW = add ? 0 : (compPaint.measureText(t) + 16 * d) * tabOpen[i];
+            float tw = iconW + textW;
+            float left = w - tw - (on ? 6 * d : 0) + slide * (tw + 12 * d);
+            RectF rr = new RectF(left, y, w + th, y + h);
+            tabRects[i] = rr;
+            int alpha = Math.round(255 * Math.min(1, r * 1.4f));
+            int bg = on || tabOpen[i] > 0.5f ? 0xF21F2937 : 0xD9374151;
+            compPaint.setColor(bg);
+            compPaint.setAlpha(Math.round((bg >>> 24) * Math.min(1, r * 1.4f)));
+            c.drawRoundRect(rr, 11 * d * s, 11 * d * s, compPaint);
+            if (add) {
+                compPaint.setColor(0xFFFFFFFF);
+                compPaint.setAlpha(alpha);
+                compPaint.setTextAlign(Paint.Align.CENTER);
+                c.drawText("＋", left + iconW / 2, y + h / 2 + 5 * d * s, compPaint);
+                compPaint.setTextAlign(Paint.Align.LEFT);
+            } else {
+                float pad = 7 * d * s;
+                compPaint.setColor(0xFF000000 | tabColors[i]);
+                compPaint.setAlpha(alpha);
+                c.drawRoundRect(new RectF(left + 7 * d * s, y + 9 * d * s, left + 11 * d * s, y + h - 9 * d * s), 2 * d, 2 * d, compPaint);
+                RectF cr = new RectF(left + 17 * d * s, y + pad, left + 17 * d * s + (h - 2 * pad) * 0.73f, y + h - pad);
+                if (cover != null) {
+                    compPaint.setColor(0xFFFFFFFF);
+                    compPaint.setAlpha(alpha);
+                    c.drawBitmap(cover, null, cr, compPaint);
+                } else {
+                    // Sin portada todavía: la inicial.
+                    compPaint.setColor(0xFF4B5563);
+                    compPaint.setAlpha(alpha);
+                    c.drawRoundRect(cr, 3 * d, 3 * d, compPaint);
+                    compPaint.setColor(0xFFFFFFFF);
+                    compPaint.setAlpha(alpha);
+                    compPaint.setTextAlign(Paint.Align.CENTER);
+                    c.drawText(t.substring(0, 1).toUpperCase(java.util.Locale.ROOT), cr.centerX(), cr.centerY() + 5 * d, compPaint);
+                    compPaint.setTextAlign(Paint.Align.LEFT);
+                }
+                if (tabOpen[i] > 0.02f) {
+                    // El nombre se despliega y aparece a la vez.
+                    c.save();
+                    c.clipRect(cr.right, y, w, y + h);
+                    compPaint.setColor(0xFFFFFFFF);
+                    compPaint.setAlpha(Math.round(alpha * tabOpen[i]));
+                    c.drawText(t, cr.right + 10 * d, y + h / 2 + 5 * d * s, compPaint);
+                    c.restore();
+                }
+            }
+            compPaint.setAlpha(255);
+            y += h + gap;
+        }
+        compPaint.setFakeBoldText(false);
+        if (moving) postInvalidateOnAnimation();
+        else tabFrameAt = 0;
+    }
+
+    private boolean addBookTouch(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            tabDown = -2;
+            for (int i = 0; i < tabRects.length; i++) if (tabRects[i] != null && tabRects[i].contains(e.getX(), e.getY())) tabDown = i;
+            return tabDown != -2;
+        }
+        if (tabDown == -2) return false;
+        if (a == MotionEvent.ACTION_UP) {
+            int i = tabDown;
+            tabDown = -2;
+            if (i < tabRects.length && tabRects[i].contains(e.getX(), e.getY())) {
+                if (i == tabRects.length - 1) listener.onCompanionAdd();
+                else listener.onCompanionTab(i);
+                removeCallbacks(tabHide);
+                postDelayed(tabHide, 200);
+            }
+        } else if (a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_DOWN) {
+            tabDown = -2;
+            return false;
+        }
+        return true;
+    }
+
+    /** Lleva la vista al libro o de vuelta a tu hoja, con una animación corta. */
+    private void slideTo(boolean toBook) {
+        float w = getWidth(), m = margin();
+        float target;
+        if (toBook) {
+            float left = colW + 2 * GAP;
+            target = Ink.W * scale <= w - 2 * m ? (w - Ink.W * scale) / 2 - left * scale : m - left * scale;
+        } else {
+            int i = Math.max(0, visibleIndex());
+            target = pw(i) * scale <= w - 2 * m ? (w - pw(i) * scale) / 2 - pageLeft(i) * scale : m - pageLeft(i) * scale;
+        }
+        animateOx(target);
+    }
+
+    private void animateOx(float target) {
+        if (Math.abs(target - ox) < 2) return;
+        if (sideAnimator != null) sideAnimator.cancel();
+        sideAnimator = ValueAnimator.ofFloat(ox, target);
+        sideAnimator.setDuration(300);
+        sideAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        sideAnimator.addUpdateListener(an -> {
+            ox = (float) an.getAnimatedValue();
+            clampView(false);
+            invalidate();
+        });
+        sideAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator an) {
+                sideAnimator = null;
+                renderLayer();
+                invalidate();
+            }
+        });
+        sideAnimator.start();
+    }
+
+    /**
+     * Toques sobre el libro: un dedo lo baja y lo sube (y de lado mueve la vista),
+     * sus botones y el recorte. El zoom con dos dedos sigue siendo del cuaderno.
+     */
+    private float companionLastX;
+    private boolean panOnBook;
+    private VelocityTracker compVelocity;
+    private ValueAnimator compFling;
+
+    private void scrollCompanionBy(float d) {
+        float max = Math.max(0, companionLength() - companionView());
+        companionScroll = Math.max(0, Math.min(max, companionScroll + d));
+    }
+
+    /** Soltar el libro con impulso: sigue bajando o subiendo y se frena solo. */
+    private void flingCompanion(float vy) {
+        if (Math.abs(vy) < 400 || companion == null) return;
+        if (compFling != null) compFling.cancel();
+        float dist = -vy * 0.4f / scale;
+        compFling = ValueAnimator.ofFloat(0, 1);
+        compFling.setDuration(700);
+        compFling.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        float[] last = {0};
+        compFling.addUpdateListener(an -> {
+            float f = (float) an.getAnimatedValue();
+            scrollCompanionBy(dist * (f - last[0]));
+            last[0] = f;
+            invalidate();
+        });
+        compFling.start();
+    }
+
+    private boolean companionTouch(MotionEvent e) {
+        if (companion == null) return false;
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            float sx = e.getX(), sy = e.getY();
+            if (!compTab.isEmpty() && compTab.contains(sx, sy)) {
+                companionDownZone = 4;
+                return true;
+            }
+            if (compControlsShown) {
+                if (compCropBtn.contains(sx, sy)) {
+                    companionDownZone = 1;
+                    return true;
+                }
+                if (compCloseBtn.contains(sx, sy)) {
+                    companionDownZone = 2;
+                    return true;
+                }
+                if (compPageChip.contains(sx, sy)) {
+                    companionDownZone = 3;
+                    return true;
+                }
+            }
+            float dx = (sx - ox) / scale, dy = (sy - oy) / scale;
+            float[] b = companionBox();
+            if (dx < b[0] || dx > b[0] + b[2] || dy < b[1] || dy > b[1] + b[3]) return false;
+            // El lápiz sobre el libro no escribe: sirve para recortar o para bajar.
+            companionLastY = sy;
+            companionLastX = sx;
+            companionDownZone = 0;
+            if (companionCropping) {
+                companionCropDrag = true;
+                cropX0 = cropX1 = dx;
+                cropY0 = cropY1 = dy;
+            } else {
+                companionDragging = true;
+                if (sideAnimator != null) sideAnimator.cancel();
+                if (compFling != null) compFling.cancel();
+                if (compVelocity != null) compVelocity.recycle();
+                compVelocity = VelocityTracker.obtain();
+                compVelocity.addMovement(e);
+            }
+            return true;
+        }
+        if (!companionDragging && !companionCropDrag && companionDownZone == 0) return false;
+        switch (action) {
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // Dos dedos: zoom y mover, como en el cuaderno.
+                companionDragging = false;
+                companionCropDrag = false;
+                companionDownZone = 0;
+                return false;
+            case MotionEvent.ACTION_MOVE:
+                if (companionCropDrag) {
+                    cropX1 = (e.getX() - ox) / scale;
+                    cropY1 = (e.getY() - oy) / scale;
+                } else if (companionDragging) {
+                    if (compVelocity != null) compVelocity.addMovement(e);
+                    scrollCompanionBy(-(e.getY() - companionLastY) / scale);
+                    ox += e.getX() - companionLastX;
+                    clampView(false);
+                    companionLastY = e.getY();
+                    companionLastX = e.getX();
+                }
+                invalidate();
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                boolean up = action == MotionEvent.ACTION_UP;
+                if (companionDownZone == 1 && up) {
+                    companionCropping = !companionCropping;
+                } else if (companionDownZone == 2 && up) {
+                    listener.onCompanionClose();
+                } else if (companionDownZone == 4 && up) {
+                    slideTo(compTabToBook);
+                } else if (companionCropDrag && up) {
+                    captureCompanion();
+                } else if (companionDragging) {
+                    if (compVelocity != null) {
+                        compVelocity.computeCurrentVelocity(1000);
+                        flingCompanion(compVelocity.getYVelocity());
+                    }
+                    listener.onCompanionPage(companionPage());
+                }
+                companionDragging = false;
+                companionCropDrag = false;
+                companionDownZone = 0;
+                renderLayer();
+                invalidate();
+                return true;
+        }
+        return true;
+    }
+
+    /** El pedazo marcado en el libro, dibujado nítido, para pegarlo en el cuaderno. */
+    private void captureCompanion() {
+        companionCropping = false;
+        float[] b = companionBox();
+        RectF r = new RectF(Math.min(cropX0, cropX1), Math.min(cropY0, cropY1), Math.max(cropX0, cropX1), Math.max(cropY0, cropY1));
+        r.intersect(b[0], b[1] + COMP_HEAD, b[0] + b[2], b[1] + b[3]);
+        if (r.width() < 10 || r.height() < 10) return;
+        float y = b[4] - companionScroll;
+        for (int i = 0; i < companion.size(); i++) {
+            float h = compPageH(i);
+            RectF page = new RectF(b[0], y, b[0] + Ink.W, y + h);
+            if (RectF.intersects(page, r)) {
+                RectF cut = new RectF(r);
+                cut.intersect(page);
+                float k2 = 2f;
+                Bitmap out = Bitmap.createBitmap(Math.round(cut.width() * k2), Math.round(cut.height() * k2), Bitmap.Config.ARGB_8888);
+                Canvas oc = new Canvas(out);
+                oc.drawColor(0xFFFFFFFF);
+                oc.scale(k2, k2);
+                oc.translate(page.left - cut.left, page.top - cut.top);
+                Ink.Page p = companion.get(i);
+                float k = Ink.W / p.w();
+                oc.scale(k, k);
+                PageRenderer light = new PageRenderer(getContext());
+                light.drawPage(oc, p, k2 * k, null, null);
+                listener.onCompanionCapture(out, (companionTitle == null ? "Libro" : companionTitle) + " · p. " + (i + 1));
+                return;
+            }
+            y += h + COMP_GAP;
+        }
+    }
+
     Ink.Page pageAtIndex(int i) {
         return i >= 0 && i < pages.size() ? pages.get(i) : null;
     }
@@ -857,7 +1564,7 @@ final class InkView extends View {
             item = new Ink.Item(Ink.newId(), "text");
             item.x = x;
             item.y = y;
-            item.w = Math.max(200, Ink.W - x - 40);
+            item.w = Math.max(200, page.w() - x - 40);
             page.items.add(item);
         } else if (text.trim().isEmpty()) {
             page.items.remove(item);
@@ -876,6 +1583,11 @@ final class InkView extends View {
     private int[] rowOf = new int[0], colOf = new int[0];
     private int rows, cols = 1;
     private int laidOut = -1;
+    /** Dónde va cada página (arriba a la izquierda) y lo que mide el documento. */
+    private float[] topOf = new float[0], leftOf = new float[0], rowTop = new float[0], rowH = new float[0];
+    private float docW = Ink.W, docH = Ink.H, colW = Ink.W;
+    /** Para saber si cambió algo que mueve las páginas (cuántas, cuáles van acostadas). */
+    private long laidSig = -1;
 
     /** Qué páginas van a la derecha de la anterior. */
     void setRightPages(java.util.Collection<String> ids) {
@@ -886,11 +1598,32 @@ final class InkView extends View {
         renderLayer();
     }
 
+    /** Ancho y alto de la página i (de pie o acostada). */
+    private float pw(int i) {
+        return i >= 0 && i < pages.size() ? pages.get(i).w() : Ink.W;
+    }
+
+    private float ph(int i) {
+        return i >= 0 && i < pages.size() ? pages.get(i).h() : Ink.H;
+    }
+
+    /**
+     * Las páginas en filas, cada una con su tamaño: de pie o acostada. Las filas
+     * van una debajo de otra (tan altas como su página más alta) y se centran a lo
+     * ancho de la página más ancha, así una hoja horizontal no queda corrida.
+     */
     private void grid() {
-        if (laidOut == pages.size() && rowOf.length == pages.size()) return;
         int n = pages.size();
+        long sig = n;
+        for (int i = 0; i < n; i++) if (pages.get(i).landscape) sig = sig * 31 + i + 1;
+        if (laidOut == n && rowOf.length == n && sig == laidSig) return;
+        // Una hoja se giró sin pasar por refit (deshacer, o llegó así del otro aparato):
+        // el encaje a lo ancho y las grabaciones de las páginas ya no valen.
+        boolean turned = laidOut == n && laidSig >= 0 && sig != laidSig;
         rowOf = new int[n];
         colOf = new int[n];
+        topOf = new float[n];
+        leftOf = new float[n];
         int r = -1, col = 0;
         cols = 1;
         for (int i = 0; i < n; i++) {
@@ -903,45 +1636,93 @@ final class InkView extends View {
             colOf[i] = col;
             cols = Math.max(cols, col + 1);
         }
-        rows = r + 1;
+        rows = Math.max(1, r + 1);
+        float[] rowW = new float[rows];
+        rowH = new float[rows];
+        rowTop = new float[rows];
+        colW = Ink.W;
+        for (int i = 0; i < n; i++) {
+            Ink.Page p = pages.get(i);
+            int row = rowOf[i];
+            rowW[row] += (colOf[i] > 0 ? GAP : 0) + p.w();
+            rowH[row] = Math.max(rowH[row], p.h());
+            colW = Math.max(colW, p.w());
+        }
+        float y = 0;
+        docW = colW;
+        for (int k = 0; k < rows; k++) {
+            if (rowH[k] == 0) rowH[k] = Ink.H;
+            rowTop[k] = y;
+            y += rowH[k] + GAP;
+            docW = Math.max(docW, rowW[k]);
+        }
+        docH = n == 0 ? Ink.H : y - GAP;
+        float[] x = new float[rows];
+        for (int k = 0; k < rows; k++) x[k] = Math.max(0, (colW - rowW[k]) / 2);
+        for (int i = 0; i < n; i++) {
+            int row = rowOf[i];
+            if (colOf[i] > 0) x[row] += GAP;
+            leftOf[i] = x[row];
+            topOf[i] = rowTop[row];
+            x[row] += pages.get(i).w();
+        }
         laidOut = n;
+        laidSig = sig;
+        if (turned) post(this::refit);
     }
 
     private float pageTop(int i) {
         grid();
         if (i < 0) return 0;
-        if (i >= rowOf.length) return (rows + i - rowOf.length) * (Ink.H + GAP);
-        return rowOf[i] * (Ink.H + GAP);
+        if (i >= topOf.length) return docH + GAP + (i - topOf.length) * (Ink.H + GAP);
+        return topOf[i];
     }
 
     private float pageLeft(int i) {
         grid();
-        return i >= 0 && i < colOf.length ? colOf[i] * (Ink.W + GAP) : 0;
+        return i >= 0 && i < leftOf.length ? leftOf[i] : 0;
     }
 
     private float docHeight() {
         grid();
-        return pages.isEmpty() ? Ink.H : rows * (Ink.H + GAP) - GAP;
+        return docH;
     }
 
     private float docWidth() {
         grid();
-        return cols * (Ink.W + GAP) - GAP;
+        return companion == null ? docW : Math.max(docW, totalWidth());
+    }
+
+    /** Lo ancho del cuaderno más el libro de la derecha, si está. */
+    private float totalWidth() {
+        grid();
+        return companion == null ? colW : colW + 2 * GAP + Ink.W;
+    }
+
+    /** Lo ancho de la columna de páginas (la página más ancha): con eso se encaja la vista. */
+    private float columnWidth() {
+        grid();
+        return colW;
     }
 
     /** La página en (x, y) del documento (la más cercana). */
     private int pageAt(float docX, float docY) {
         grid();
         if (pages.isEmpty()) return 0;
-        int r = Math.max(0, Math.min(rows - 1, (int) Math.floor((docY + GAP / 2) / (Ink.H + GAP))));
-        int c = Math.max(0, (int) Math.floor((docX + GAP / 2) / (Ink.W + GAP)));
-        int best = 0;
+        int r = rows - 1;
+        for (int k = 0; k < rows; k++) {
+            if (docY < rowTop[k] + rowH[k] + GAP / 2) {
+                r = k;
+                break;
+            }
+        }
+        int best = -1;
         for (int i = 0; i < rowOf.length; i++) {
             if (rowOf[i] != r) continue;
-            best = i;
-            if (colOf[i] >= c) break;
+            if (best < 0) best = i;
+            if (docX >= leftOf[i] - GAP / 2) best = i;
         }
-        return best;
+        return Math.max(0, best);
     }
 
     private float margin() {
@@ -958,16 +1739,17 @@ final class InkView extends View {
     private void layout() {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
-        fitScale = (w - 2 * margin()) / Ink.W;
+        // Encaja tu cuaderno; el libro, si está, queda a la derecha, fuera de la vista.
+        fitScale = (w - 2 * margin()) / columnWidth();
         if (!fitted) {
             scale = fitScale;
-            ox = (w - Ink.W * scale) / 2;
+            ox = (w - columnWidth() * scale) / 2;
             oy = topInset + margin();
             fitted = true;
         }
         if (pendingScroll >= 0) {
             oy = topInset + margin() - pageTop(pendingScroll) * scale;
-            ox = (w - Ink.W * scale) / 2 - pageLeft(pendingScroll) * scale;
+            ox = (w - pw(pendingScroll) * scale) / 2 - pageLeft(pendingScroll) * scale;
             pendingScroll = -1;
         }
         clampView(false);
@@ -986,8 +1768,8 @@ final class InkView extends View {
         if (w == 0 || h == 0 || pages.isEmpty()) return;
         int i = Math.max(0, Math.min(pages.size() - 1, visibleIndex()));
         float avail = h - topInset - 2 * margin();
-        scale = Math.min(fitScale, avail / Ink.H);
-        ox = (w - Ink.W * scale) / 2 - pageLeft(i) * scale;
+        scale = Math.min(Math.min(fitScale, (w - 2 * margin()) / pw(i)), avail / ph(i));
+        ox = (w - pw(i) * scale) / 2 - pageLeft(i) * scale;
         oy = topInset + margin() - pageTop(i) * scale;
         clampView(false);
         renderLayer();
@@ -1009,9 +1791,19 @@ final class InkView extends View {
 
     private void zoomAround(float fx, float fy, float factor) {
         float s = Math.max(fitScale * 0.5f, Math.min(fitScale * 6f, scale * factor));
+        if (companion != null && s != scale) {
+            // El libro va pegado arriba de la pantalla: para que lo que está bajo los
+            // dedos no se escape, su desplazamiento cambia con el zoom.
+            float c0 = topInset + margin();
+            companionScroll += (fy - c0) / scale - (fy - c0) / s;
+            float max = Math.max(0, companionLength() - (getHeight() - topInset - 2 * margin()) / s + COMP_HEAD);
+            companionScroll = Math.max(0, Math.min(max, companionScroll));
+        }
         ox = fx - (fx - ox) * s / scale;
         oy = fy - (fy - oy) * s / scale;
         scale = s;
+        // Alejando con el libro al lado, tu hoja se queda en el centro (como sin libro).
+        if (companion != null && s <= fitScale * 1.001f && (fx - ox) / s <= colW + GAP) ox = (getWidth() - colW * s) / 2;
         clampView(false);
         invalidate();
     }
@@ -1028,9 +1820,18 @@ final class InkView extends View {
         return Math.max(0, minOy() - oy);
     }
 
+    private ValueAnimator sideAnimator;
+    private float lastPanX = Float.NaN, lastPanY;
+
     private void clampView(boolean pulling) {
         float w = getWidth(), pw = docWidth() * scale, m = margin();
-        if (pw <= w - 2 * m) ox = (w - pw) / 2;
+        if (companion != null) {
+            // Con el libro: tu hoja puede ir centrada (nunca más a la derecha que eso) y
+            // se puede correr hasta ver entero el libro; nunca se pega al borde izquierdo.
+            float center = (w - colW * scale) / 2;
+            float hi = Math.max(m, center), lo = Math.min(w - m - pw, center);
+            ox = Math.max(lo, Math.min(hi, ox));
+        } else if (pw <= w - 2 * m) ox = (w - pw) / 2;
         else ox = Math.max(w - m - pw, Math.min(m, ox));
         float pullMax = pulling ? PULL_MAX_DP * density : 0;
         oy = Math.max(minOy() - pullMax, Math.min(maxOy(), oy));
@@ -1050,7 +1851,8 @@ final class InkView extends View {
         if (i < 0 || i >= pages.size()) return;
         float save = oy;
         oy = topInset + margin() - pageTop(i) * scale;
-        if (pageLeft(i) > 0 || ox < 0) ox = (getWidth() - Ink.W * scale) / 2 - pageLeft(i) * scale;
+        // Centrada a lo ancho (también una hoja acostada o una que va a la derecha); el libro, si está, sigue a la derecha.
+        ox = (getWidth() - pw(i) * scale) / 2 - pageLeft(i) * scale;
         clampView(false);
         float target = oy;
         oy = save;
@@ -1139,9 +1941,9 @@ final class InkView extends View {
         float top = (-pad - oy) / scale, bottom = (getHeight() + pad - oy) / scale;
         for (int i = 0; i < pages.size(); i++) {
             float y = pageTop(i);
-            if (y > bottom || y + Ink.H < top) continue;
+            if (y > bottom || y + ph(i) < top) continue;
             onLayerPage(i);
-            c.drawRect(3, 5, Ink.W + 3, Ink.H + 5, shade);
+            c.drawRect(3, 5, pw(i) + 3, ph(i) + 5, shade);
             renderer.drawPage(c, pages.get(i), scale, hidden(i), revealed);
             c.restore();
         }
@@ -1174,6 +1976,9 @@ final class InkView extends View {
             c.restore();
         }
         drawNotes(c);
+        drawCompanion(c);
+        drawAddBookTab(c);
+        drawReading(c);
         if (simulating) drawSimulation(c);
         drawMarks(c);
         drawLasso(c);
@@ -1192,7 +1997,7 @@ final class InkView extends View {
         boolean zooming = scaler.isInProgress() || zoomAnimator != null;
         for (int i = 0; i < pages.size(); i++) {
             float y = pageTop(i);
-            if (y > bottom || y + Ink.H + 8 < top) continue;
+            if (y > bottom || y + ph(i) + 8 < top) continue;
             PageNode n = pageNode(i, zooming);
             c.save();
             c.translate(ox + pageLeft(i) * scale, oy + y * scale);
@@ -1223,13 +2028,13 @@ final class InkView extends View {
         n.dirty = false;
         n.baked = pages.get(i).strokes.size();
         n.recent.discardDisplayList();
-        int w = (int) Math.ceil((Ink.W + 4) * scale), h = (int) Math.ceil((Ink.H + 6) * scale);
+        int w = (int) Math.ceil((pw(i) + 4) * scale), h = (int) Math.ceil((ph(i) + 6) * scale);
         n.node.setPosition(0, 0, w, h);
         n.node.setUseCompositingLayer((long) w * h <= MAX_TEXTURE_PIXELS, null);
         Canvas r = n.node.beginRecording(w, h);
         try {
             r.scale(scale, scale);
-            r.drawRect(3, 5, Ink.W + 3, Ink.H + 5, shade);
+            r.drawRect(3, 5, pw(i) + 3, ph(i) + 5, shade);
             renderer.drawPage(r, pages.get(i), scale, hidden(i), revealed);
         } finally {
             n.node.endRecording();
@@ -1245,7 +2050,7 @@ final class InkView extends View {
                 invalidate();
                 return;
             }
-            int w = (int) Math.ceil((Ink.W + 4) * n.scale), h = (int) Math.ceil((Ink.H + 6) * n.scale);
+            int w = (int) Math.ceil((page.w() + 4) * n.scale), h = (int) Math.ceil((page.h() + 6) * n.scale);
             n.recent.setPosition(0, 0, w, h);
             n.recent.setUseCompositingLayer((long) w * h <= MAX_TEXTURE_PIXELS, null);
             Canvas r = n.recent.beginRecording(w, h);
@@ -1818,7 +2623,7 @@ final class InkView extends View {
         float top = pageTop(first);
         minX -= pageLeft(first);
         maxX -= pageLeft(first);
-        listener.onMarkRequest(first, null, minX, minY - top, maxX - minX, Math.min(maxY - top, Ink.H) - (minY - top));
+        listener.onMarkRequest(first, null, minX, minY - top, maxX - minX, Math.min(maxY - top, ph(first)) - (minY - top));
     }
 
     /** Guarda una marca; `words` es lo que el usuario escribió, separado por comas. */
@@ -1879,7 +2684,7 @@ final class InkView extends View {
             float y = pageTop(i);
             if (centers == null) centers = new HashMap<>();
             for (Ink.Mark m : p.marks) centers.put(m.id, new float[] {pageLeft(i) + m.x + m.w / 2, y + m.y + m.h / 2});
-            if (y > bottom || y + Ink.H < top) continue;
+            if (y > bottom || y + p.h() < top) continue;
             onScreenPage(c, i);
             for (Ink.Mark m : p.marks) {
                 int color = markColor(m);
@@ -1964,7 +2769,7 @@ final class InkView extends View {
             Ink.Page p = pages.get(i);
             if (p.notes.isEmpty()) continue;
             float y = pageTop(i);
-            if (y - 900 > bottom || y + Ink.H + 900 < top) continue;
+            if (y - 900 > bottom || y + p.h() + 900 < top) continue;
             onScreenPage(c, i);
             for (Ink.Note n : p.notes) renderer.drawNote(c, n, tool == NOTE);
             c.restore();
@@ -2061,7 +2866,8 @@ final class InkView extends View {
         float over = overscroll();
         if (over <= 0 || pages.isEmpty()) return;
         float top = oy + pageTop(pages.size()) * scale;
-        float left = ox, right = ox + Ink.W * scale, bottom = Math.min(getHeight() - margin() / 2, top + Ink.H * scale);
+        // La página nueva sale de pie, centrada en la columna.
+        float left = ox + (columnWidth() - Ink.W) / 2 * scale, right = left + Ink.W * scale, bottom = Math.min(getHeight() - margin() / 2, top + Ink.H * scale);
         if (bottom <= top + 8) return;
         float r = 6 * density;
         c.drawRoundRect(new RectF(left, top, right, bottom), r, r, dashed);
@@ -2105,10 +2911,30 @@ final class InkView extends View {
         return super.onGenericMotionEvent(e);
     }
 
+    /** Cómo se traduce lo que aprieta el lápiz (Tipo de lápiz → Presión). */
+    static final int PRESSURE_OFF = 0, PRESSURE_SOFT = 1, PRESSURE_NORMAL = 2, PRESSURE_STRONG = 3;
+    int pressureMode = PRESSURE_NORMAL;
+
     private float pressure(MotionEvent e, int idx, int h) {
         int t = e.getToolType(idx);
         if (t != MotionEvent.TOOL_TYPE_STYLUS && t != MotionEvent.TOOL_TYPE_ERASER) return 0.6f;
-        return h < 0 ? e.getPressure(idx) : e.getHistoricalPressure(idx, h);
+        return pressureCurve(h < 0 ? e.getPressure(idx) : e.getHistoricalPressure(idx, h), pressureMode);
+    }
+
+    /**
+     * De la presión del lápiz (0–1) a la que se guarda en el trazo. Al escribir
+     * normal el S Pen da 0,2–0,5: sin curva casi no se nota. «Normal» y «Fuerte»
+     * estiran ese tramo; «Sin presión» deja el trazo parejo. Se aplica al escribir,
+     * así el PC lo ve igual.
+     */
+    static float pressureCurve(float raw, int mode) {
+        float p = Math.max(0f, Math.min(1f, raw));
+        switch (mode) {
+            case PRESSURE_OFF: return 0.6f;
+            case PRESSURE_SOFT: return p;
+            case PRESSURE_STRONG: return (float) Math.pow(Math.max(0f, Math.min(1f, (p - 0.04f) / 0.45f)), 0.75);
+            default: return (float) Math.pow(Math.min(1f, p / 0.6f), 0.9);
+        }
     }
 
     /** Qué parte de la selección hay en ese punto de la pantalla (SelectionMath). */
@@ -2133,6 +2959,8 @@ final class InkView extends View {
             invalidate();
             return true;
         }
+        if (addBookTouch(e)) return true;
+        if (companionTouch(e)) return true;
         int action = e.getActionMasked();
         int idx = e.getActionIndex();
         watchFingerTap(e, action);
@@ -2203,7 +3031,10 @@ final class InkView extends View {
     /** El lápiz cerca de la pantalla: un toque ahora es la palma, no el dedo. */
     @Override
     public boolean onHoverEvent(MotionEvent e) {
-        if (e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) penSeen = SystemClock.uptimeMillis();
+        if (e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
+            penSeen = SystemClock.uptimeMillis();
+            hoverTabs(e);
+        }
         return super.onHoverEvent(e);
     }
 
@@ -2235,7 +3066,7 @@ final class InkView extends View {
             listener.onTableRequest(page, hit);
             return;
         }
-        listener.onTextRequest(page, hit, Math.max(20, Math.min(Ink.W - 220, x)), Math.max(20, Math.min(Ink.H - 60, y)));
+        listener.onTextRequest(page, hit, Math.max(20, Math.min(pw(page) - 220, x)), Math.max(20, Math.min(ph(page) - 60, y)));
     }
 
     private void watchFingerTap(MotionEvent e, int action) {
@@ -2480,14 +3311,29 @@ final class InkView extends View {
         if (n != fingers) {
             focusX = Float.NaN;
             fingers = n;
+            // Dos dedos sobre el libro: arriba y abajo mueven el libro, no el cuaderno.
+            float cx = sx / Math.max(1, n);
+            panOnBook = companion != null && n > 0 && (cx - ox) / scale > colW + GAP;
+            if (velocity == null) velocity = VelocityTracker.obtain();
         }
         if (n == 0) {
             release();
             return true;
         }
         float fx = sx / n, fy = sy / n;
+        lastPanX = fx;
+        lastPanY = fy;
         if (!Float.isNaN(focusX) && action == MotionEvent.ACTION_MOVE) {
             float dy = fy - focusY;
+            if (panOnBook) {
+                ox += fx - focusX;
+                scrollCompanionBy(-dy / scale);
+                clampView(false);
+                focusX = fx;
+                focusY = fy;
+                invalidate();
+                return true;
+            }
             if (dy < 0 && overscroll() > 0) dy *= 0.45f;
             ox += fx - focusX;
             oy += dy;
@@ -2524,6 +3370,20 @@ final class InkView extends View {
     }
 
     private void release() {
+        lastPanX = Float.NaN;
+        if (panOnBook) {
+            // Se movía el libro: sigue de largo como una lista.
+            panOnBook = false;
+            if (velocity != null) {
+                velocity.computeCurrentVelocity(1000);
+                flingCompanion(velocity.getYVelocity());
+                velocity.recycle();
+                velocity = null;
+            }
+            listener.onCompanionPage(companionPage());
+            renderLayer();
+            return;
+        }
         float over = overscroll();
         boolean held = pulled && SystemClock.uptimeMillis() - readySince >= PULL_HOLD_MS;
         pulled = false;
@@ -2566,8 +3426,8 @@ final class InkView extends View {
                 removeCallbacks(holdCheck);
             }
         }
-        float x = Math.max(0, Math.min(Ink.W, docX));
-        y = Math.max(0, Math.min(Ink.H, y));
+        float x = Math.max(0, Math.min(pw(currentPage), docX));
+        y = Math.max(0, Math.min(ph(currentPage), y));
         if (snapped) {
             adjustSnapped(s, x, y);
             return;
@@ -3130,19 +3990,23 @@ final class InkView extends View {
     }
 
     /**
-     * Si lo arrastrado quedó con el centro sobre otra hoja, pasa a esa hoja (con sus
-     * etiquetas). Antes se quedaba en la suya con coordenadas de fuera y la hoja lo
-     * recortaba: parecía que desaparecía.
+     * Lo arrastrado nunca queda fuera de una hoja: pasa a la hoja más cercana a su
+     * centro (con sus etiquetas) y se mete entero dentro de ella. Antes sólo se
+     * pasaba si el centro caía justo sobre otra hoja; soltado en el hueco entre dos
+     * hojas, o más allá del borde, se quedaba en la suya con coordenadas de fuera y
+     * la hoja lo recortaba: parecía que desaparecía.
      */
     private boolean moveToOtherPage(Ink.Page from, String fromOld) {
         float cx = pageLeft(selPage) + selTight.centerX(), cy = pageTop(selPage) + selTight.centerY();
-        int target = pageAt(cx, cy);
-        if (target == selPage || target < 0 || target >= pages.size()) return false;
-        float lx = cx - pageLeft(target), ly = cy - pageTop(target);
-        if (lx < 0 || lx > Ink.W || ly < 0 || ly > Ink.H) return false;
-        Ink.Page to = pages.get(target);
-        String toOld = to.toJson();
+        int target = Math.max(0, Math.min(pages.size() - 1, pageAt(cx, cy)));
         float dx = pageLeft(selPage) - pageLeft(target), dy = pageTop(selPage) - pageTop(target);
+        float[] fit = SelectionMath.fitInside(selTight.left + dx, selTight.top + dy, selTight.right + dx, selTight.bottom + dy, pw(target), ph(target));
+        dx += fit[0];
+        dy += fit[1];
+        if (target == selPage && dx == 0 && dy == 0) return false;
+        Ink.Page to = pages.get(target);
+        boolean same = to == from;
+        String toOld = same ? null : to.toJson();
         ArrayList<Ink.Item> items = new ArrayList<>(selItems);
         for (Ink.Stroke s : selStrokes) {
             Ink.Item label = labelOf(from, s);
@@ -3150,19 +4014,31 @@ final class InkView extends View {
         }
         ArrayList<Ink.Stroke> moved = new ArrayList<>();
         for (Ink.Stroke s : selStrokes) {
-            from.strokes.remove(s);
             Ink.Stroke t = s.transformed(0, 0, 1, dx, dy);
-            to.strokes.add(t);
+            if (same) {
+                int at = from.strokes.indexOf(s);
+                if (at >= 0) from.strokes.set(at, t);
+            } else {
+                from.strokes.remove(s);
+                to.strokes.add(t);
+            }
             moved.add(t);
         }
         for (Ink.Item it : items) {
-            from.items.remove(it);
             it.x += dx;
             it.y += dy;
-            to.items.add(it);
+            if (!same) {
+                from.items.remove(it);
+                to.items.add(it);
+            }
         }
         selStrokes.clear();
         selStrokes.addAll(moved);
+        if (same) {
+            updateSelBox();
+            commitSnapshot(from, fromOld);
+            return true;
+        }
         selPage = target;
         currentPage = target;
         updateSelBox();

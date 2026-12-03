@@ -67,6 +67,20 @@ final class SelectionMath {
                 (float) (cos * (tx - cx) - sin * (ty - cy) + cx), (float) (sin * (tx - cx) + cos * (ty - cy) + cy)};
     }
 
+    /**
+     * Cuánto mover la caja (l, t, r, b) para que quede dentro de una hoja de
+     * w × h: {dx, dy}. Si es más grande que la hoja, se alinea arriba a la izquierda.
+     */
+    static float[] fitInside(float l, float t, float r, float b, float w, float h) {
+        return new float[] {fit(l, r, w), fit(t, b, h)};
+    }
+
+    private static float fit(float lo, float hi, float size) {
+        if (hi - lo >= size || lo < 0) return -lo;
+        if (hi > size) return size - hi;
+        return 0;
+    }
+
     /** ¿Estira por igual en los dos sentidos? */
     static boolean uniform(float[] from, float[] to) {
         float sx = (to[2] - to[0]) / (from[2] - from[0]), sy = (to[3] - to[1]) / (from[3] - from[1]);

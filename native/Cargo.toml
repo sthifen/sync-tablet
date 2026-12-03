@@ -22,6 +22,9 @@ photocraft-compose = { git = "https://github.com/storytold/photocraft", rev = "7
 photocraft-doc = { git = "https://github.com/storytold/photocraft", rev = "7c12f647150f8e7b2e07718f7993b1fcaa57fefe" }
 photocraft-geom = { git = "https://github.com/storytold/photocraft", rev = "7c12f647150f8e7b2e07718f7993b1fcaa57fefe" }
 serde_json = "1"
+# Leer libros escaneados (OCR) sin internet: modelos en android/assets/ocr.
+ocrs = "0.14"
+rten = "0.28"
 gridcraft-engine = { git = "https://github.com/storytold/gridcraft", rev = "e9addf52fe68847e6c1310fcfa5d42b7aa8b9650" }
 gridcraft-chart = { git = "https://github.com/storytold/gridcraft", rev = "e9addf52fe68847e6c1310fcfa5d42b7aa8b9650" }
 gridcraft-model = { git = "https://github.com/storytold/gridcraft", rev = "e9addf52fe68847e6c1310fcfa5d42b7aa8b9650" }
@@ -32,7 +35,7 @@ pdfcraft-render = { git = "https://github.com/storytold/pdfcraft", rev = "7faa4f
 
 # PdfCraft usa sus propias copias de estas librerías; hay que repetirlo aquí.
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [patch.crates-io]
 hayro = { git = "https://github.com/storytold/pdfcraft", rev = "7faa4f35cefb0dea04137ec475bdc770945c22cd" }

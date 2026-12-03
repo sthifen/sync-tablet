@@ -20,7 +20,17 @@ final class Ink {
     static final String PLAIN = "plain", LINES = "lines", GRID = "grid", DOTS = "dots", CORNELL = "cornell",
             MUSIC = "music", TODO = "todo", HALF = "half", HALF_GRID = "halfgrid", HALF_H = "halfh", MM = "mm", ISO = "iso",
             ENGINEERING = "engineering", HEX = "hex", WIDE = "wide", WEEK = "week", STORY = "story", HANDWRITING = "handwriting",
-            SEMILOG = "semilog", LOGLOG = "loglog", SMITH = "smith", POLAR = "polar";
+            SEMILOG = "semilog", LOGLOG = "loglog",
+            BODE_MAG = "bodemag", BODE_PHASE = "bodephase", BODE = "bode", SMITH = "smith", POLAR = "polar";
+    /** Plantillas que piden la hoja acostada (y la que la pide de pie). */
+    static boolean landscapeTemplate(String bg) {
+        return BODE_MAG.equals(bg) || BODE_PHASE.equals(bg);
+    }
+
+    static boolean portraitTemplate(String bg) {
+        return BODE.equals(bg);
+    }
+
     static final String MARKER = "marker", FOUNTAIN = "fountain", DOTTED = "dotted", DASHED = "dashed", DASH_DOT = "dashdot";
 
     /** Punteado o rayado: grosor parejo y el trazo entero con su patrón. */
@@ -418,10 +428,21 @@ final class Ink {
          * No se guarda en el JSON.
          */
         transient boolean placeholder;
+        /** Hoja acostada (horizontal): mide H de ancho y W de alto. */
+        boolean landscape;
+
+        float w() {
+            return landscape ? H : W;
+        }
+
+        float h() {
+            return landscape ? W : H;
+        }
 
         /** Toma el contenido de otra (para deshacer volviendo a una copia). */
         void copyFrom(Page o) {
             background = o.background;
+            landscape = o.landscape;
             bgAsset = o.bgAsset;
             bgText = o.bgText;
             strokes.clear();
@@ -457,6 +478,7 @@ final class Ink {
                 }
             }
             b.append(']');
+            if (landscape) b.append(",\"landscape\":true");
             if (bgAsset != null) b.append(",\"bg_asset\":\"").append(bgAsset).append('"');
             if (bgText != null) b.append(",\"bg_text\":").append(JSONObject.quote(bgText));
             if (!notes.isEmpty()) {
@@ -489,6 +511,7 @@ final class Ink {
             Page p = new Page(o.getString("id"), o.getString("notebook"));
             p.version = o.optLong("version");
             p.background = o.optString("background", LINES);
+            p.landscape = o.optBoolean("landscape");
             JSONArray s = o.optJSONArray("strokes");
             if (s != null) for (int i = 0; i < s.length(); i++) p.strokes.add(Stroke.fromJson(s.getJSONObject(i)));
             JSONArray it = o.optJSONArray("items");

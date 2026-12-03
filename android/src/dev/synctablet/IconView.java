@@ -17,10 +17,10 @@ final class IconView extends View {
             LASER = 16, IMAGE = 17, PAGES = 18, EXPORT = 19, COPY = 20, TRASH = 21, CHECK = 22, SEARCH = 23, STAR = 24, DOTS = 25, MORE = 26, HOME = 27, MOON = 28, SIDEBAR = 29,
             S_LINE = 30, S_ARROW = 31, S_ARROW2 = 32, S_RECT = 33, S_ELLIPSE = 34, S_TRIANGLE = 35, S_AXES = 36, S_CROSS = 37, WAND = 38, PLAY = 39, SLIDERS = 40, NOTE = 41, CHIP = 42, BACK_ROW = 43, FLIP = 44, CAMERA = 45, FILE = 46, TABLE = 47, PASTE = 48, SLIDES = 49, GRID_DOC = 50, FOLDER = 51, NEURON = 52,
             EXPAND = 53, SELECT = 54, CUBE = 55, STICKER = 56, HELP = 57, CLOUD = 58, CHART = 59, IMPORT = 60, SHEET = 61, DOC = 62, RULER = 63,
-            S_BRACE = 64, S_BRACKET = 65, FIT = 66;
+            S_BRACE = 64, S_BRACKET = 65, FIT = 66, SPEAKER = 67, BOOK = 68, STOP = 69, RIBBON = 70, BOOK_SIDE = 71;
 
-    private final int icon;
-    private final Path path;
+    private int icon;
+    private Path path;
     private boolean active;
     private int color;
     private int activeIcon = 0xFFFFFFFF;
@@ -52,6 +52,14 @@ final class IconView extends View {
 
     void setColor(int c) {
         color = c;
+        invalidate();
+    }
+
+    /** Cambia el dibujo (pausa ↔ seguir). */
+    void setIcon(int which) {
+        if (icon == which) return;
+        icon = which;
+        path = build(which);
         invalidate();
     }
 
@@ -333,6 +341,26 @@ final class IconView extends View {
                 break;
             case S_BRACKET:
                 p.moveTo(15, 3.5f); p.lineTo(9, 3.5f); p.lineTo(9, 20.5f); p.lineTo(15, 20.5f);
+                break;
+            case SPEAKER: // altavoz con ondas: leer en voz alta
+                p.moveTo(4, 9.5f); p.lineTo(7.5f, 9.5f); p.lineTo(12, 5.5f); p.lineTo(12, 18.5f); p.lineTo(7.5f, 14.5f); p.lineTo(4, 14.5f); p.close();
+                p.moveTo(15.5f, 9); p.quadTo(17.5f, 12, 15.5f, 15);
+                p.moveTo(18.5f, 6.5f); p.quadTo(22.5f, 12, 18.5f, 17.5f);
+                break;
+            case BOOK: // libro abierto
+                p.moveTo(12, 6.5f); p.quadTo(8, 4, 3, 5); p.lineTo(3, 18); p.quadTo(8, 17, 12, 19.5f);
+                p.quadTo(16, 17, 21, 18); p.lineTo(21, 5); p.quadTo(16, 4, 12, 6.5f); p.lineTo(12, 19.5f);
+                break;
+            case BOOK_SIDE: // tu hoja y un libro abierto al lado
+                p.addRoundRect(new RectF(2.5f, 4, 10, 20), 1.5f, 1.5f, Path.Direction.CW);
+                p.moveTo(17, 8); p.quadTo(15, 6.5f, 12.5f, 6.8f); p.lineTo(12.5f, 18); p.quadTo(15, 17.6f, 17, 19);
+                p.quadTo(19, 17.6f, 21.5f, 18); p.lineTo(21.5f, 6.8f); p.quadTo(19, 6.5f, 17, 8); p.lineTo(17, 19);
+                break;
+            case RIBBON: // cinta de marcador
+                p.moveTo(7, 3); p.lineTo(17, 3); p.lineTo(17, 21); p.lineTo(12, 16.5f); p.lineTo(7, 21); p.close();
+                break;
+            case STOP:
+                p.moveTo(7, 7); p.lineTo(17, 7); p.lineTo(17, 17); p.lineTo(7, 17); p.close();
                 break;
             case FIT: // una hoja entera dentro de un marco
                 p.moveTo(8, 6); p.lineTo(16, 6); p.lineTo(16, 18); p.lineTo(8, 18); p.close();

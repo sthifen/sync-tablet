@@ -40,6 +40,67 @@ final class BlockEditor {
         void pickTabletPage(JSONObject b);
         /** Muestra las opciones de un bloque: dibujo y nombre de cada una, y qué elegir. */
         void blockOptions(String[] samples, String[] names, int current, java.util.function.IntConsumer pick);
+        /** Se está escribiendo en este bloque (null: en ninguno); para la barra de formato. */
+        default void onEditing(EditText et) {
+        }
+    }
+
+    // ---------------------------------------------------------------- formato (negrita, color…)
+
+    private EditText editing;
+
+    /** El bloque en el que se escribe, o null. */
+    EditText editing() {
+        return editing != null && editing.hasFocus() ? editing : null;
+    }
+
+    /** Pone o quita un estilo ("b", "i", "u", "s", "c:rojo", "h:amarillo") en la selección. */
+    void format(String key) {
+        EditText et = editing();
+        if (et == null) return;
+        Rich.toggle(et.getText(), et.getSelectionStart(), et.getSelectionEnd(), key, t.dark);
+        afterFormat(et);
+    }
+
+    /** Quita todo el formato de la selección. */
+    void plainFormat() {
+        EditText et = editing();
+        if (et == null) return;
+        Rich.plain(et.getText(), et.getSelectionStart(), et.getSelectionEnd(), t.dark);
+        afterFormat(et);
+    }
+
+    /** Quita de la selección todos los colores de letra ("c:") o de resaltado ("h:"). */
+    void clearFormat(String group) {
+        EditText et = editing();
+        if (et == null) return;
+        Rich.clearGroup(et.getText(), et.getSelectionStart(), et.getSelectionEnd(), group, t.dark);
+        afterFormat(et);
+    }
+
+    /** ¿La selección (o lo que se va a escribir) tiene este estilo? */
+    boolean hasFormat(String key) {
+        EditText et = editing();
+        return et != null && Rich.isOn(et.getText(), Math.min(et.getSelectionStart(), et.getSelectionEnd()), Math.max(et.getSelectionStart(), et.getSelectionEnd()), key);
+    }
+
+    private void afterFormat(EditText et) {
+        JSONObject tag = blockOf.get(et);
+        if (tag != null) {
+            putMarks(tag, Rich.extract(et.getText(), 0, et.length()));
+            changed();
+        }
+        et.invalidate();
+        host.onEditing(et);
+    }
+
+    private final java.util.WeakHashMap<EditText, JSONObject> blockOf = new java.util.WeakHashMap<>();
+
+    private static void putMarks(JSONObject b, JSONArray marks) {
+        try {
+            if (marks == null || marks.length() == 0) b.remove("marks");
+            else b.put("marks", marks);
+        } catch (Exception ignored) { }
     }
 
     static final String[][] TYPES = {
@@ -107,6 +168,7 @@ final class BlockEditor {
         try {
             b.put("type", "tablet");
             b.put("text", "");
+            b.remove("marks");
             b.put("checked", false);
             b.put("page", pageId);
             b.put("label", label);
@@ -143,7 +205,7 @@ final class BlockEditor {
         try {
             b.put("type", type);
             if (!"todo".equals(type)) b.put("checked", false);
-            if ("divider".equals(type)) b.put("text", "");
+            if ("divider".equals(type)) { b.put("text", ""); b.remove("marks"); }
             if (!"tablet".equals(type)) { b.remove("page"); b.remove("label"); }
         } catch (Exception ignored) { }
     }
@@ -273,14 +335,36 @@ final class BlockEditor {
         }
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
         et.setLineSpacing(t.px(size * 0.3f), 1f);
-        et.setText(b.optString("text"));
+        et.setText(Rich.apply(b.optString("text"), b.optJSONArray("marks"), t.dark));
+        blockOf.put(et, b);
+        // Al mover el cursor o la selección, la barra de formato enseña lo que hay ahí.
+        et.getText().setSpan(new android.text.SpanWatcher() {
+            @Override public void onSpanAdded(android.text.Spannable t, Object w, int a, int c) { }
+            @Override public void onSpanRemoved(android.text.Spannable t, Object w, int a, int c) { }
+            @Override public void onSpanChanged(android.text.Spannable t, Object w, int a, int c, int d, int e) {
+                if (w == android.text.Selection.SELECTION_END && et.hasFocus()) {
+                    et.removeCallbacks(selMoved);
+                    et.post(selMoved);
+                }
+            }
+            private final Runnable selMoved = () -> host.onEditing(et);
+        }, 0, et.length(), android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE);
         if (b.optBoolean("checked")) {
             et.setPaintFlags(et.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
             et.setTextColor(t.faint);
         }
         final String hint = placeholder(type);
         if (!"text".equals(type)) et.setHint(hint);
-        et.setOnFocusChangeListener((v, has) -> { if ("text".equals(type)) et.setHint(has ? hint : null); });
+        et.setOnFocusChangeListener((v, has) -> {
+            if ("text".equals(type)) et.setHint(has ? hint : null);
+            if (has) {
+                editing = et;
+                host.onEditing(et);
+            } else {
+                // Si el foco pasa a otro bloque, ése avisa; si no, ya no se escribe.
+                et.post(() -> { if (box.findFocus() == null) { editing = null; host.onEditing(null); } });
+            }
+        });
 
         et.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int c, int d) { }
@@ -292,7 +376,7 @@ final class BlockEditor {
                     et.post(() -> { et.setText(""); blockMenu(et, b); });
                     return;
                 }
-                onEdit(b, s.toString());
+                onEdit(b, s);
             }
         });
         et.setOnKeyListener((v, keyCode, ev) -> {
@@ -320,7 +404,9 @@ final class BlockEditor {
 
     // ---------------------------------------------------------------- edición
 
-    private void onEdit(JSONObject b, String v) {
+    private void onEdit(JSONObject b, Editable ed) {
+        String v = ed.toString();
+        JSONArray marks = Rich.extract(ed, 0, ed.length());
         String type = type(b);
         String id = b.optString("id");
         try {
@@ -330,16 +416,21 @@ final class BlockEditor {
                 if (list && lines[0].isEmpty() && lines.length == 2 && lines[1].isEmpty()) {
                     setType(b, "text");
                     b.put("text", "");
+                    b.remove("marks");
                     changed();
                     render(id, 0);
                     return;
                 }
                 b.put("text", lines[0]);
+                putMarks(b, Rich.slice(marks, 0, lines[0].length()));
                 int at = indexOf(id);
                 String nextType = list ? type : "text";
                 String focus = id;
+                int off = lines[0].length() + 1;
                 for (int k = 1; k < lines.length; k++) {
                     JSONObject nb = Notes.block(nextType, lines[k]);
+                    putMarks(nb, Rich.slice(marks, off, off + lines[k].length()));
+                    off += lines[k].length() + 1;
                     blocks.add(at + k, nb);
                     focus = nb.optString("id");
                 }
@@ -353,6 +444,7 @@ final class BlockEditor {
                 if (v.startsWith(sc[0]) && !sc[1].equals(type) && "text".equals(type)) {
                     setType(b, sc[1]);
                     b.put("text", v.substring(sc[0].length()));
+                    putMarks(b, Rich.slice(marks, sc[0].length(), v.length()));
                     changed();
                     render(id, b.optString("text").length());
                     return;
@@ -368,6 +460,7 @@ final class BlockEditor {
                 return;
             }
             b.put("text", v);
+            putMarks(b, marks);
             changed();
         } catch (Exception ignored) { }
     }
@@ -394,6 +487,7 @@ final class BlockEditor {
         if ("tablet".equals(type(prev))) return true;
         String pt = prev.optString("text");
         try { prev.put("text", pt + b.optString("text")); } catch (Exception ignored) { }
+        putMarks(prev, Rich.concat(prev.optJSONArray("marks"), b.optJSONArray("marks"), pt.length()));
         blocks.remove(i);
         changed();
         render(prev.optString("id"), pt.length());
