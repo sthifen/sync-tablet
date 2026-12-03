@@ -9,12 +9,24 @@ Estos paquetes declaran su licencia en su manifiesto, pero no incluyen el texto:
 - alloc-stdlib 0.2.4 (BSD-3-Clause)
 - epaint_default_fonts 0.37.0 ((MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0)
 - jni-sys-macros 0.4.1 (MIT OR Apache-2.0)
+- ocrs 0.14.0 (MIT OR Apache-2.0)
 - pulp-wasm-simd-flag 0.1.1 (MIT)
 - ratex-font 0.1.14 (MIT)
 - ratex-layout 0.1.14 (MIT)
 - ratex-lexer 0.1.14 (MIT)
 - ratex-parser 0.1.14 (MIT)
 - ratex-types 0.1.14 (MIT)
+- rten 0.28.0 (MIT OR Apache-2.0)
+- rten-base 0.28.0 (MIT OR Apache-2.0)
+- rten-gemm 0.28.0 (MIT OR Apache-2.0)
+- rten-imageproc 0.28.0 (MIT OR Apache-2.0)
+- rten-onnx 0.28.0 (MIT OR Apache-2.0)
+- rten-parallel 0.28.0 (MIT OR Apache-2.0)
+- rten-sequence 0.28.0 (MIT OR Apache-2.0)
+- rten-shape-inference 0.28.0 (MIT OR Apache-2.0)
+- rten-simd 0.28.0 (MIT OR Apache-2.0)
+- rten-tensor 0.28.0 (MIT OR Apache-2.0)
+- rten-vecmath 0.28.0 (MIT OR Apache-2.0)
 - zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 
 ## Grupo 1
@@ -885,6 +897,7 @@ SOFTWARE.
 - thiserror 2.0.21 (MIT OR Apache-2.0)
 - thiserror-impl 1.0.69 (MIT OR Apache-2.0)
 - thiserror-impl 2.0.21 (MIT OR Apache-2.0)
+- typeid 1.0.3 (MIT OR Apache-2.0)
 
 ```text
 Apache License
@@ -19728,6 +19741,7 @@ DEALINGS IN THE SOFTWARE.
 ## Grupo 98
 
 - httparse 1.10.1 (MIT OR Apache-2.0)
+- num_cpus 1.17.0 (MIT OR Apache-2.0)
 
 ```text
 Apache License
@@ -40183,7 +40197,7 @@ Apache License
    APPENDIX: How to apply the Apache License to your work.
 
       To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "{}"
+      boilerplate notice, with the fields enclosed by brackets "[]"
       replaced with your own identifying information. (Don't include
       the brackets!)  The text should be enclosed in the appropriate
       comment syntax for the file format. We also recommend that a
@@ -40191,7 +40205,7 @@ Apache License
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright {yyyy} {name of copyright owner}
+   Copyright [yyyy] [name of copyright owner]
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
