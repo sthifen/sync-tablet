@@ -87,7 +87,19 @@ final class Ui {
 
     /** Pantalla completa: sin barra de estado ni barra de apps abajo (se asoman deslizando desde el borde). */
     static boolean fullscreen(Context c) {
-        return c.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("fullscreen", false);
+        android.content.SharedPreferences ui = c.getSharedPreferences("ui", Context.MODE_PRIVATE);
+        if (!ui.contains("fullscreen")) {
+            // Recién instalada, empieza en pantalla completa; quien ya la usaba sigue como estaba.
+            boolean fresh = true;
+            try {
+                android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+                fresh = info.firstInstallTime == info.lastUpdateTime;
+            } catch (Exception ignored) {
+            }
+            ui.edit().putBoolean("fullscreen", fresh).apply();
+            return fresh;
+        }
+        return ui.getBoolean("fullscreen", true);
     }
 
     static void setFullscreen(android.app.Activity a, boolean on) {

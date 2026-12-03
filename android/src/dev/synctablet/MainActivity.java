@@ -258,7 +258,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         frame.addView(wall, new FrameLayout.LayoutParams(-1, -1));
         frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
         pickBar = buildPickBar();
-        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-2, t.dp(60), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-2, t.dp(72), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         plp.bottomMargin = t.dp(26);
         frame.addView(pickBar, plp);
         fmtBar = buildFormatBar();
@@ -373,6 +373,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         // Abajo y discretos: Papelera y Personalizar, uno al lado del otro.
         LinearLayout extras = row();
         View trash = footItem(IconView.TRASH, "Papelera", v -> openTrash());
+        trashTarget(trash);
         View looks = footItem(IconView.WAND, "Personalizar", v -> personalize());
         extras.addView(trash, new LinearLayout.LayoutParams(0, t.dp(40), 1));
         extras.addView(looks, new LinearLayout.LayoutParams(0, t.dp(40), 1));
@@ -966,6 +967,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             wrap.addView(c, new FrameLayout.LayoutParams(-1, -1));
             wrap.addView(checkMark(on), new FrameLayout.LayoutParams(t.dp(30), t.dp(30), Gravity.TOP | Gravity.END));
             wrap.setOnClickListener(v -> togglePick("note:" + id));
+            wrap.setOnLongClickListener(v -> startGroupDrag(v, "note:" + id));
             c.setClickable(false);
             return wrap;
         }
@@ -1106,6 +1108,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             prev.addView(checkMark(on), mlp);
             if (on) prev.setForeground(new android.graphics.drawable.ColorDrawable(0x220F766E));
             c.setOnClickListener(v -> togglePick("nb:" + n.id));
+            c.setOnLongClickListener(v -> startGroupDrag(v, "nb:" + n.id));
         } else {
             c.setOnClickListener(v -> openNotebook(n, null));
             c.setOnLongClickListener(v -> startDrag(v, "nb:" + n.id, () -> notebookMenu(n)));
@@ -1594,16 +1597,25 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     /** La imagen que sigue al dedo: la tarjeta más chica, con esquinas redondas. */
     private final class SmallShadow extends View.DragShadowBuilder {
         private final float k;
+        /** Cuántos se llevan: con más de uno se dibuja una pila y un globo con el número. */
+        private final int count;
+        private final int extra;
 
         SmallShadow(View v) {
+            this(v, 1);
+        }
+
+        SmallShadow(View v, int count) {
             super(v);
+            this.count = count;
             k = Math.min(1f, t.dp(150) / (float) Math.max(1, v.getWidth()));
+            extra = count > 1 ? t.dp(16) : 0;
         }
 
         @Override
         public void onProvideShadowMetrics(android.graphics.Point size, android.graphics.Point touch) {
             View v = getView();
-            size.set(Math.max(1, Math.round(v.getWidth() * k)), Math.max(1, Math.round(v.getHeight() * k)));
+            size.set(Math.max(1, Math.round(v.getWidth() * k)) + extra, Math.max(1, Math.round(v.getHeight() * k)) + extra);
             // Cuelga bajo el dedo: lo que hay debajo (la carpeta, «Sacar de…») se sigue leyendo.
             touch.set(size.x / 2, Math.min(size.y, t.dp(10)));
         }
@@ -1611,11 +1623,41 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         @Override
         public void onDrawShadow(android.graphics.Canvas c) {
             View v = getView();
+            float w = c.getWidth() - extra, h = c.getHeight() - extra, r = t.px(12);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            if (count > 1) {
+                // Las de atrás de la pila, un poco corridas.
+                for (int i = 2; i >= 1; i--) {
+                    float o = extra * i / 2f;
+                    android.graphics.RectF back = new android.graphics.RectF(o, extra - o, o + w, extra - o + h);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(t.dark ? 0xFF2E2E2E : 0xFFFFFFFF);
+                    c.drawRoundRect(back, r, r, p);
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(1, t.dp(1)));
+                    p.setColor(t.line);
+                    c.drawRoundRect(back, r, r, p);
+                }
+            }
+            c.save();
+            c.translate(0, extra);
             android.graphics.Path clip = new android.graphics.Path();
-            clip.addRoundRect(new android.graphics.RectF(0, 0, c.getWidth(), c.getHeight()), t.px(12), t.px(12), android.graphics.Path.Direction.CW);
+            clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), r, r, android.graphics.Path.Direction.CW);
             c.clipPath(clip);
             c.scale(k, k);
             v.draw(c);
+            c.restore();
+            if (count > 1) {
+                float rad = t.dp(15), cx = c.getWidth() - rad - t.dp(1), cy = rad + t.dp(1);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                p.setColor(t.accent);
+                c.drawCircle(cx, cy, rad, p);
+                p.setColor(0xFFFFFFFF);
+                p.setTextAlign(android.graphics.Paint.Align.CENTER);
+                p.setTextSize(t.px(14));
+                p.setFakeBoldText(true);
+                c.drawText(String.valueOf(count), cx, cy + t.px(5), p);
+            }
         }
     }
 
@@ -1628,11 +1670,76 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         if (key.startsWith("note:")) return noteFolders().getOrDefault(key.substring(5), "");
         if (key.startsWith("folder:")) return parentOf(key.substring(7));
         if (isFile(key)) return fileFolder(key);
+        if ("pick".equals(key)) {
+            // Si todos los elegidos están en la misma carpeta, se pueden sacar de ella.
+            String common = null;
+            for (String k : picked) {
+                String f = folderOf(k);
+                if (common == null) common = f;
+                else if (!common.equals(f)) return "";
+            }
+            return common == null ? "" : common;
+        }
         return "";
+    }
+
+    /** En modo elegir, arrastrar lleva todos los elegidos (y el que tocas, si no lo estaba). */
+    private boolean startGroupDrag(View v, String key) {
+        if (!picked.contains(key)) {
+            picked.add(key);
+            paintPickBar();
+        }
+        return startDrag(v, "pick", null);
+    }
+
+    /** Papelera (o «Borrar»): soltar ahí lo manda a la papelera, después de preguntar. */
+    private void trashTarget(View target) {
+        target.setOnDragListener((v, e) -> {
+            Object k = e.getLocalState();
+            if (!movable(k)) return false;
+            String key = (String) k;
+            switch (e.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_ENTERED:
+                    dragMoved = true;
+                    GradientDrawable hi = new GradientDrawable();
+                    hi.setCornerRadius(t.px(12));
+                    hi.setColor((t.error & 0x00FFFFFF) | 0x26000000);
+                    hi.setStroke(t.dp(2), t.error);
+                    v.setForeground(hi);
+                    v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start();
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_EXITED:
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                    v.setForeground(null);
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                    return true;
+                case android.view.DragEvent.ACTION_DROP:
+                    dragDropped = true;
+                    main.post(() -> {
+                        if (key.startsWith("folder:")) {
+                            confirmDeleteFolder(key.substring(7));
+                            return;
+                        }
+                        if (!"pick".equals(key)) {
+                            picked.clear();
+                            picked.add(key);
+                        }
+                        deletePicked();
+                    });
+                    return true;
+                default:
+                    return true;
+            }
+        });
     }
 
     /** ¿Se puede soltar `key` en `folder`? No donde ya está, ni una carpeta dentro de sí misma. */
     private boolean canDrop(String key, String folder) {
+        if ("pick".equals(key)) {
+            for (String k : picked) if (!folderOf(k).equals(folder)) return true;
+            return false;
+        }
         if (folderOf(key).equals(folder)) return false;
         return !key.startsWith("folder:") || !inside(folder, key.substring(7));
     }
@@ -1668,12 +1775,12 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         dragMoved = false;
         dragDropped = false;
         dragX0 = Float.NaN;
-        boolean ok = v.startDragAndDrop(android.content.ClipData.newPlainText("synctablet", key), new SmallShadow(v), key, View.DRAG_FLAG_OPAQUE);
+        boolean ok = v.startDragAndDrop(android.content.ClipData.newPlainText("synctablet", key), new SmallShadow(v, "pick".equals(key) ? picked.size() : 1), key, View.DRAG_FLAG_OPAQUE);
         if (!ok) {
             dragOut.setVisibility(View.GONE);
             dragFrom = null;
             dragMenu = null;
-            menu.run();
+            if (menu != null) menu.run();
             return true;
         }
         v.animate().alpha(0.35f).setDuration(120).start();
@@ -1714,7 +1821,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     private static boolean movable(Object key) {
         if (!(key instanceof String)) return false;
         String k = (String) key;
-        return k.startsWith("nb:") || k.startsWith("note:") || k.startsWith("folder:") || isFile(k);
+        return "pick".equals(k) || k.startsWith("nb:") || k.startsWith("note:") || k.startsWith("folder:") || isFile(k);
     }
 
     /** Una carpeta (o «Inicio», folder vacío) donde se puede soltar. */
@@ -1770,6 +1877,10 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     private void moveInto(String key, String folder) {
         String where = folder.isEmpty() ? "Inicio" : "«" + leaf(folder) + "»";
         if (!canDrop(key, folder)) return;
+        if ("pick".equals(key)) {
+            movePickedTo(folder);
+            return;
+        }
         if (key.startsWith("folder:")) {
             String from = key.substring(7), to = folder.isEmpty() ? leaf(from) : folder + "/" + leaf(from);
             if (folders().contains(to)) {
@@ -2158,21 +2269,28 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         });
     }
 
+    /**
+     * Lo que se hace con un cuaderno: lo de siempre en tarjetas grandes arriba y lo
+     * demás por grupos (cómo se ve, y elegir varios o borrar al final).
+     */
     private void notebookMenu(Ink.Notebook n) {
-        ArrayList<OptionDock.Tile> tiles = new ArrayList<>();
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.PAGE), "Abrir", false, () -> openNotebook(n, null)));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.TEXT), "Renombrar", false, () -> rename(n)).stays());
-        tiles.add(new OptionDock.Tile(dock.swatch(n.color), "Cambiar color", false, () -> chooseCover(n)).stays());
-        tiles.add(new OptionDock.Tile(lookTile("nb:" + n.id), "Portada", false, () -> editLook("nb:" + n.id, "Portada de «" + n.title + "»", false)).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.STAR), n.favorite ? "Quitar de favoritos" : "Marcar favorito", n.favorite, () -> {
+        ArrayList<OptionDock.Tile> main = new ArrayList<>();
+        main.add(new OptionDock.Tile(dock.glyph(IconView.PAGE), "Abrir", false, () -> openNotebook(n, null)));
+        main.add(new OptionDock.Tile(dock.glyph(IconView.FOLDER), "Mover a carpeta", false, () -> moveToFolder(n)).stays());
+        main.add(new OptionDock.Tile(dock.glyph(IconView.WIFI), "Compartir en vivo", false, () -> showShare(n.id, n.title)).stays());
+        main.add(new OptionDock.Tile(dock.glyph(IconView.FILE), "Exportar PDF", false, () -> PdfActivity.open(this, java.util.Collections.singletonList(n.id), -1)));
+        ArrayList<OptionDock.Tile> look = new ArrayList<>();
+        look.add(new OptionDock.Tile(dock.glyph(IconView.TEXT), "Renombrar", false, () -> rename(n)).stays());
+        look.add(new OptionDock.Tile(dock.swatch(n.color), "Cambiar color", false, () -> chooseCover(n)).stays());
+        look.add(new OptionDock.Tile(lookTile("nb:" + n.id), "Portada", false, () -> editLook("nb:" + n.id, "Portada de «" + n.title + "»", false)).stays());
+        look.add(new OptionDock.Tile(dock.glyph(IconView.STAR), n.favorite ? "Quitar de favoritos" : "Marcar favorito", n.favorite, () -> {
             n.favorite = !n.favorite;
             changed(n);
         }));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.WIFI), "Compartir en vivo", false, () -> showShare(n.id, n.title)).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.FOLDER), "Mover a carpeta", false, () -> moveToFolder(n)).stays());
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.FILE), "Exportar PDF", false, () -> PdfActivity.open(this, java.util.Collections.singletonList(n.id), -1)));
-        tiles.add(new OptionDock.Tile(dock.glyph(IconView.TRASH), "Borrar", false, () -> confirmDelete(n)).stays());
-        dock.tiles(n.title, tiles);
+        ArrayList<OptionDock.Tile> more = new ArrayList<>();
+        more.add(new OptionDock.Tile(dock.glyph(IconView.SELECT), "Elegir varios", false, () -> { setSelecting(true); togglePick("nb:" + n.id); }));
+        more.add(new OptionDock.Tile(dock.glyph(IconView.TRASH), "Borrar", false, () -> confirmDelete(n)).stays());
+        dock.sections(n.title, main, "Aspecto", look, "Más", more);
     }
 
     private void chooseCover(Ink.Notebook n) {
@@ -3365,6 +3483,7 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
             mlp.setMargins(0, t.dp(8), t.dp(8), 0);
             art.addView(checkMark(on), mlp);
             c.setOnClickListener(v -> togglePick(key));
+            c.setOnLongClickListener(v -> startGroupDrag(v, key));
         } else {
             c.setOnClickListener(v -> open.run());
             c.setOnLongClickListener(v -> startDrag(v, key, menu));
@@ -3481,25 +3600,77 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         return v;
     }
 
+    private TextView pickAllLabel;
+    private View[] pickActions;
+
+    /**
+     * La barra de elegir varios: a la izquierda cerrar y cuántos van; a la derecha
+     * las acciones, cada una con su icono y su nombre debajo (borrar, aparte y en rojo).
+     */
     private LinearLayout buildPickBar() {
         LinearLayout b = row();
-        b.setPadding(t.dp(18), 0, t.dp(8), 0);
-        b.setBackground(rounded(t.dark ? 0xF2262626 : 0xF7FFFFFF, 30));
-        b.setElevation(t.px(12));
+        b.setPadding(t.dp(8), 0, t.dp(10), 0);
+        b.setBackground(rounded(t.dark ? 0xF2262626 : 0xFAFFFFFF, 36));
+        b.setElevation(t.px(14));
         b.setClickable(true);
-        pickCount = text("", 15, t.text, t.medium);
+
+        TextView close = text("✕", 16, t.muted, t.regular);
+        close.setGravity(Gravity.CENTER);
+        close.setContentDescription("Terminar de elegir");
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setShape(GradientDrawable.OVAL);
+        cbg.setColor(t.dark ? 0x22FFFFFF : 0x0F000000);
+        close.setBackground(cbg);
+        close.setOnClickListener(v -> setSelecting(false));
+        b.addView(close, new LinearLayout.LayoutParams(t.dp(44), t.dp(44)));
+
+        pickCount = text("", 16, t.text, t.medium);
+        pickCount.setMinWidth(t.dp(124));
+        pickCount.setPadding(t.dp(12), 0, t.dp(8), 0);
         b.addView(pickCount, new LinearLayout.LayoutParams(-2, -2));
-        View gap = new View(this);
-        b.addView(gap, new LinearLayout.LayoutParams(t.dp(16), 1));
-        b.addView(pill("Todo", v -> pickAll()));
-        b.addView(pill("Mover", v -> movePicked()));
-        b.addView(pill("PDF", v -> exportPicked()));
-        TextView del = pill("Borrar", v -> deletePicked());
-        del.setTextColor(t.error);
+
+        b.addView(pickSep());
+        View all = pickAction(IconView.CHECK, "Todo", t.text, v -> pickAll());
+        pickAllLabel = (TextView) ((LinearLayout) all).getChildAt(1);
+        b.addView(all);
+        b.addView(pickSep());
+        View move = pickAction(IconView.FOLDER, "Mover", t.text, v -> movePicked());
+        View pdf = pickAction(IconView.FILE, "PDF", t.text, v -> exportPicked());
+        b.addView(move);
+        b.addView(pdf);
+        b.addView(pickSep());
+        View del = pickAction(IconView.TRASH, "Borrar", t.error, v -> deletePicked());
+        trashTarget(del);
         b.addView(del);
-        b.addView(pill("Listo", v -> setSelecting(false)));
+        pickActions = new View[] {move, pdf, del};
         b.setVisibility(View.GONE);
         return b;
+    }
+
+    private View pickAction(int glyph, String label, int color, View.OnClickListener click) {
+        LinearLayout a = new LinearLayout(this);
+        a.setOrientation(LinearLayout.VERTICAL);
+        a.setGravity(Gravity.CENTER);
+        a.setPadding(t.dp(10), t.dp(6), t.dp(10), t.dp(4));
+        a.setMinimumWidth(t.dp(64));
+        a.setBackground(pressable(false));
+        a.addView(icon(glyph, color, label), new LinearLayout.LayoutParams(t.dp(24), t.dp(24)));
+        TextView tv = text(label, 12, color, t.medium);
+        tv.setPadding(0, t.dp(3), 0, 0);
+        a.addView(tv);
+        a.setOnClickListener(click);
+        a.setContentDescription(label);
+        return a;
+    }
+
+    private View pickSep() {
+        View v = new View(this);
+        v.setBackgroundColor(t.line);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, t.dp(1)), t.dp(32));
+        lp.leftMargin = t.dp(6);
+        lp.rightMargin = t.dp(6);
+        v.setLayoutParams(lp);
+        return v;
     }
 
     /** Elegir uno o varios cuadernos (se juntan en un PDF) y pasar a sus páginas. */
@@ -3558,7 +3729,27 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
         scroller.post(() -> scroller.scrollTo(0, y));
     }
 
+    /** Cuántas cosas se pueden elegir donde estás. */
+    private int selectableHere() {
+        String here = folderView == null ? "" : folderView;
+        int n = notebooksIn(here).size() + (folderView == null ? sortedNotes() : notesIn(here)).size();
+        for (SheetFiles.Doc d : SheetFiles.list(this)) if (d.folder.equals(here)) n++;
+        for (DeckActivity.Info d : DeckActivity.list(this)) if (d.folder.equals(here)) n++;
+        for (DocActivity.Info d : DocActivity.list(this)) if (d.folder.equals(here)) n++;
+        for (FlowActivity.Info d : FlowActivity.list(this)) if (d.folder.equals(here)) n++;
+        return n;
+    }
+
     private void pickAll() {
+        if (!picked.isEmpty() && picked.size() >= selectableHere()) {
+            // «Ninguno»: quita todo lo elegido.
+            picked.clear();
+            paintPickBar();
+            int y = scroller.getScrollY();
+            showHome();
+            scroller.post(() -> scroller.scrollTo(0, y));
+            return;
+        }
         String here = folderView == null ? "" : folderView;
         for (Ink.Notebook n : notebooksIn(here)) picked.add("nb:" + n.id);
         for (JSONObject n : folderView == null ? sortedNotes() : notesIn(here)) picked.add("note:" + n.optString("id"));
@@ -3575,6 +3766,9 @@ public final class MainActivity extends Activity implements SyncClient.Listener,
     private void paintPickBar() {
         int n = picked.size();
         pickCount.setText(n == 0 ? "Toca para elegir" : n == 1 ? "1 elegido" : n + " elegidos");
+        if (pickAllLabel != null) pickAllLabel.setText(n > 0 && n >= selectableHere() ? "Ninguno" : "Todo");
+        // Sin nada elegido, las acciones se ven apagadas.
+        if (pickActions != null) for (View a : pickActions) a.setAlpha(n == 0 ? 0.4f : 1f);
     }
 
     private void movePicked() {
